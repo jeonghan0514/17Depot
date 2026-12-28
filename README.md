@@ -1,4 +1,4 @@
-# 17Depot 代購／代收站 ♡｜v1.2
+# 17Depot 代購／代收站 ♡｜v1.3
 
 以微物所 v5.1.1 的操作方式、登入介面與響應式版型重新建立。這不是原微物所更新檔，請另外部署，請勿覆蓋微物所。
 
@@ -34,3 +34,24 @@
 
 ## v1.2 多國團務
 團務及運回批次新增代購地區：韓國、日本、中國、其他。採購幣別依地區預設 KRW、JPY、CNY，可手動更改為其他幣別；匯率填 1 單位外幣折合台幣，採購成本及實際收付仍以 NT$ 計算。當地境內運費亦為台幣。舊團務與批次未填地區時相容顯示韓國，舊訂單沿用 KRW，舊韓國專用進度名稱自動相容；如有原本登記的日本或中國團務，請編輯地區、批次與訂單採購幣別。CSV 範本新增代購地區、採購幣別；仍支援舊版韓幣採購單價欄位。
+
+## v1.3 Google 表單回覆匯入（私人試算表）
+新增「訂單明細 → 表單回覆匯入」。不必將 Google 試算表公開，也不必轉換成 17Depot 的標準 CSV。使用 Google Identity Services 的 OAuth 2.0 唯讀 access token，直接讀取選定工作表及列範圍。OAuth 用戶端 ID（非密鑰）僅儲存在本機瀏覽器，access token 不會存到 Firebase／localStorage；關閉匯入視窗後即清除。
+
+### 首次設定 Google 授權
+1. 在 Google Cloud Console 選擇與 17Depot Firebase 相同的 Google Cloud 專案 depot-c30d1，啟用 Google Sheets API。
+2. 到 Google Auth Platform 設定 Branding（應用程式名稱／支援信箱）、Audience（一般個人 Gmail 帳號選 External），將自己的 Google 電子郵件新增為 Test user。僅個人使用可保留 Testing，不需把應用程式公開上架。
+3. Data Access 新增唯讀範圍 https://www.googleapis.com/auth/spreadsheets.readonly。
+4. Clients 建立 OAuth client，類型 Web application。Authorized JavaScript origins 新增 https://jeonghan0514.github.io（不含 /17Depot/）；這是 GIS token popup 流程，無須設定 redirect URI。
+5. 複製 OAuth Client ID（結尾 .apps.googleusercontent.com），不要貼上 Client secret。
+6. 在 17Depot 頁面的「表單回覆匯入」貼上 Client ID 和試算表分享連結，按 Google 登入並授權唯讀存取。選回覆工作表與列範圍，再按讀取。
+
+### 配對及匯入
+- 先在網站建立所屬團務。每次選擇一個團務匯入。
+- 首次匯入需配對社群暱稱（必要）、LINE 名稱、回覆時間、選填備註等欄位。日期建議選時間戳記；若不指定，使用今日日期。客人自行填寫的付款金額與末五碼僅寫入「未對帳」備註，不會被自動列為收款。
+- 可一次新增數個品項對應各自的數量欄；可以使用固定商品名，或選擇品名回覆欄。空白、0、不購買等會跳過。每個品項需設定一補單價，或者指定此品項自己的單價／總價欄位（不能把整張訂單總價重複用在多個品項）。也可選填共同採購幣別、匯率及各品項外幣單價。
+- 已成功預覽的欄位配對按團務與標題結構記住在本機瀏覽器。讀取或預覽不會寫入資料庫。
+- 確認預覽後才新增訂單，預設狀態為「待一補對帳」。以試算表、工作表、表單時間戳記及品項欄位生成匯入識別碼，重讀同批回覆會跳過已匯入資料；若表單回覆內容事後修改，請到網站手動編輯已匯入訂單。未有時間戳記時使用列號及回覆內容作識別，排序／修改回覆後較難判斷重複，務必確認預覽。
+- 每次最多讀取 500 筆回覆，最多建立 400 筆訂單，若過多請調小起始列及列數分段匯入。配對欄位／金額／數量錯誤須修正再預覽。
+- Google 授權若過期，重新登入 Google。若無法授權，可使用「複製貼上」或原始 CSV 路徑進行同一套欄位配對。
+- v1.3 尚未用你的 Google OAuth 用戶端及私人實際試算表完成實際連線測試；Google Cloud 授權完成後需實測一小批。

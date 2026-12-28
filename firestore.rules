@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function approved() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/depot_members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/depot_members/$(request.auth.uid)).data.enabled == true;
+    }
+    match /depot_members/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /{collection}/{id} {
+      allow read, write: if approved() &&
+        collection in ['depot_groups','depot_orders','depot_batches','depot_payments','depot_expenses'];
+    }
+  }
+}

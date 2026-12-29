@@ -2,10 +2,11 @@
 // Selection is scoped to the current filtered view, never hidden orders.
 const sfSelection={legacy:new Set(),pending:new Set(),export:new Set()},sfAutoExport=new Set();
 const sfSelectionId=(kind,rows)=>kind==="export"?rows[0].sfId:sfKey(rows[0]);
-const sfEligible=(kind,rows)=>kind==="export"?rows.length>0&&rows.every(o=>o.sfId===rows[0].sfId&&o.status===sfStages[0]&&o.secondReady&&!o.sfLink&&!o.trackingNo&&!o.shipDate&&!sfHasReceipt(o)&&orderQty(o)>0):rows.length>0&&rows.every(o=>sfCanPrepare(o,kind==="legacy"));
+const sfEligible=(kind,rows)=>kind==="export"?rows.length>0&&rows.every(o=>o.sfId===rows[0].sfId&&sfStages.includes(normalizeOrderStatus(o.status))&&o.secondReady&&orderQty(o)>0):rows.length>0&&rows.every(o=>sfCanPrepare(o,kind==="legacy"));
+const sfExportEligible=rows=>sfEligible("export",rows)&&rows.every(o=>normalizeOrderStatus(o.status)===sfStages[0]&&!o.sfLink&&!o.trackingNo&&!o.shipDate&&!sfHasReceipt(o));
 function sfVisibleLists(){
  const parcels=[...new Set(data.orders.map(o=>o.sfId).filter(Boolean))].map(sfParcel).filter(rows=>rows.length);
- const matchesParcel=rows=>matches(filters.sq,rows[0].nick,groupName(rows[0]),sfBatchLabel(rows),sfSummary(rows),rows[0].trackingNo,rows[0].sfLink)&&(!filters.sb||rows.some(x=>x.batchId===filters.sb))&&(!filters.sg||rows.some(x=>x.groupId===filters.sg));
+ const matchesParcel=rows=>matches(filters.sq,rows[0].nick,groupName(rows[0]),sfBatchLabel(rows),sfSummary(rows))&&(!filters.sb||rows.some(x=>x.batchId===filters.sb))&&(!filters.sg||rows.some(x=>x.groupId===filters.sg));
  const filtered=parcels.filter(rows=>matchesParcel(rows)&&(!filters.ss||sfState(rows)===filters.ss));
  // Include all relevant lines before checking eligibility, to avoid a partial buyer parcel.
  const pending=sfGroups(data.orders.filter(o=>!o.sfId&&!o.secondReady&&!sfClosed(o)&&orderQty(o)>0)).filter(rows=>rows.every(o=>sfCanPrepare(o))&&matchesParcel(rows));
@@ -36,8 +37,8 @@ function sfBulkToolbar(kind,lists){
  const selected=sfSelected(kind,lists),available=sfVisibleEligible(kind,lists);
  if(!available.length)return "";
  const labels={legacy:"批量轉為賣貨便單",pending:"批量建立賣貨便單",export:"下載賣貨便上傳表單"};
- const disabled=selected.length?"":" disabled";
- return '<div class="sf-bulk-toolbar"><label class="checkbox-line"><input type="checkbox" data-sf-all="'+kind+'" '+(sfAllChecked(kind,lists)?"checked":"")+'> 全選目前清單</label><strong data-sf-count="'+kind+'">'+esc(sfSelectionText(kind,selected))+'</strong><div class="button-row"><button type="button" class="btn primary" data-action="'+sfBulkAction[kind]+'" data-sf-button="'+kind+'"'+disabled+'>'+labels[kind]+'</button>'+(kind==="export"?'<button type="button" class="btn secondary" data-action="sf-bulk-link" data-sf-button="export"'+disabled+'>批量貼上賣場連結</button>':"")+'</div></div>';
+ const disabled=selected.length?"":" disabled",exportDisabled=kind==="export"&&!selected.every(sfExportEligible)?" disabled":disabled;
+ return '<div class="sf-bulk-toolbar"><label class="checkbox-line"><input type="checkbox" data-sf-all="'+kind+'" '+(sfAllChecked(kind,lists)?"checked":"")+'> 全選目前清單</label><strong data-sf-count="'+kind+'">'+esc(sfSelectionText(kind,selected))+'</strong><div class="button-row"><button type="button" class="btn primary" data-action="'+sfBulkAction[kind]+'" data-sf-button="'+kind+'"'+exportDisabled+'>'+labels[kind]+'</button>'+(kind==="export"?'<button type="button" class="btn secondary" data-action="sf-bulk-status" data-sf-button="export"'+disabled+'>批量更新出貨狀態</button>':"")+'</div></div>';
 }
 function sfRefreshSelection(kind){
  const lists=sfVisibleLists();sfPruneSelections(lists);
@@ -45,7 +46,7 @@ function sfRefreshSelection(kind){
  if(all){all.checked=sfAllChecked(kind,lists);all.indeterminate=rows.length>0&&!all.checked}
  const count=$('[data-sf-count="'+kind+'"]');if(count)count.textContent=sfSelectionText(kind,rows);
  for(const check of $$('[data-sf-kind="'+kind+'"]'))check.checked=sfSelection[kind].has(check.dataset.sfKey);
- for(const b of $$('[data-sf-button="'+kind+'"]'))b.disabled=!rows.length;
+ for(const b of $$('[data-sf-button="'+kind+'"]'))b.disabled=!rows.length||(b.dataset.action==="sf-export-template"&&!rows.every(sfExportEligible));
 }
 document.addEventListener("change",e=>{
  const x=e.target;if(!x?.dataset)return;
@@ -69,21 +70,23 @@ async function sfBulkPrepare(kind){
   render();
  }
 }
-function sfBulkLink(){
- const rows=sfSelected("export");if(!rows.length)throw Error("請先勾選已完成上架、尚未貼連結的買家");
- showModal("批量貼上共同賣場連結",'<div class="notice">確認這 '+rows.length+' 位買家的規格已成功上架後，再貼上固定賣場連結；批量更新為待賣貨便下單。</div>'+field("sfLink","賣貨便賣場連結","","url",{required:true,placeholder:"https://..."}),async f=>{
-  const url=sfLink(f.sfLink);if(!url)throw Error("請貼上賣場連結");
-  const fresh=sfSelected("export"),expected=new Set(rows.map(r=>r[0].sfId));
-  if(fresh.length!==rows.length||fresh.some(r=>!expected.has(r[0].sfId)))throw Error("勾選的出貨單已變更，請重新確認");
+function sfBulkStatus(){
+ const rows=sfSelected("export");if(!rows.length)throw Error("請先勾選出貨單");
+ showModal("批量更新出貨狀態",'<div class="notice">已勾選 '+rows.length+' 張出貨單。無須填賣貨便連結或訂單編號；只會更新出貨進度，不會登記收款。</div>'+select("status","出貨狀態","已寄件",sfStageOptions())+field("shipDate","實際寄件日（選填）","","date",{help:"未填則保留原寄件日；新出貨單使用今天。"}),async f=>{
+  const fresh=sfSelected("export"),expected=new Map(rows.map(r=>[r[0].sfId,r]));
+  if(fresh.length!==rows.length||fresh.some(r=>!expected.has(r[0].sfId)||r.length!==expected.get(r[0].sfId).length))throw Error("勾選的出貨單已變更，請重新確認");
+  for(const r of fresh)for(const old of expected.get(r[0].sfId))sfCheckSnapshot(old,val(old.id,"orders"));
+  if(fresh.some(r=>sfNeedsReopen(r,f.status))&&!confirm("部分出貨單已有寄件或入帳紀錄，確定改回未出貨？原入帳紀錄保留。"))throw Error("已取消");
+  const plans=fresh.map(r=>sfStatusChanges(r,f.status,f.shipDate));
+  if(plans.some(r=>r.length>350))throw Error("單一出貨單超過350筆商品明細");
   let chunk=[],done=0;
   try{
-   for(const r of fresh){
-    if(!sfEligible("export",r)||r.length>350)throw Error("部分出貨單已變更");
-    if(chunk.length+r.length>350){await sfWrite(chunk);done+=chunk.length;chunk=[]}
-    chunk.push(...r.map(old=>({old,patch:{sfLink:url,status:sfStages[1]}})));
+   for(const plan of plans){
+    if(chunk.length+plan.length>350){await sfWrite(chunk);done+=chunk.length;chunk=[]}
+    chunk.push(...plan);
    }
    if(chunk.length)await sfWrite(chunk);
   }catch(e){throw Error((done?"已更新 "+done+" 筆商品明細，請重新核對其餘。":"")+e.message)}
-  sfSelection.export.clear();filters.ss=sfStages[1];render();toast("已批量貼上賣場連結");
+  sfSelection.export.clear();filters.ss=f.status;render();toast("已批量更新 "+fresh.length+" 張："+sfStageLabel(f.status));
  });
 }

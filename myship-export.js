@@ -1,7 +1,7 @@
 "use strict";
 // Build a macro-enabled workbook from the exact uploaded official template.
 // Only worksheet data and shared strings are replaced; no VBA code is executed.
-const msDefaultMarket="✨17 Depot｜代購站 ♡",msDefaultShipping=38,msSpecLimit=50,msProductLimit=50;
+const msDefaultMarket="✨17 Depot｜代購站 ♡",msSpecLimit=50,msProductLimit=50;
 const msMIME="application/vnd.ms-excel.sheet.macroEnabled.12";
 const msEnc=new TextEncoder();
 const msDec=new TextDecoder();
@@ -17,19 +17,10 @@ function msUnique(raw,max,used){
  }
  used.add(label);return label;
 }
-function msSettings(f){
- const market=String(f.marketName??"").trim(),shipping=Number(f.fixedShipping),limit=f.buyerLimit||"不限";
- if(!market||market.length>20||/[\r\n&()=;'"<>\\]/.test(market))throw Error("固定賣場名稱須與賣貨便完全一致，限 20 字且不能使用範本會替換的半形特殊符號");
- if(f.fixedShipping===""||!Number.isInteger(shipping)||shipping<0||shipping>100)throw Error("固定運費須為 0～100 元整數");
- if(!["不限","需有成交記錄"].includes(limit))throw Error("買家成交限制不符範本");
- const note=msClean(f.marketNote||"").trim();
- if(note.length>3000)throw Error("賣場描述最多 3000 字");
- return {market,shipping,limit,note};
-}
 function msBuildProducts(parcels){
  const byGroup=new Map(),ids=new Set();
  for(const rows of parcels){
-  if(!sfEligible("export",rows))throw Error("部分出貨單已上架、寄件或有收款，請重新勾選");
+  if(!sfExportEligible(rows))throw Error("部分出貨單已上架、寄件或有收款，請重新勾選");
   const o=rows[0],total=sfTotals(rows).amount;
   if(ids.has(o.sfId))throw Error("出貨單重複勾選");ids.add(o.sfId);
   if(!Number.isInteger(total)||total<1||total>20000)throw Error("「"+o.nick+"」二補 "+money(total)+" 超出範本單規格價格限制 NT$1～20,000，請先處理後再匯出");
@@ -74,7 +65,7 @@ function msZip(entries){
  for(const b of [...local,...central,end]){out.set(b,pos);pos+=b.length}
  return out;
 }
-function msWorkbook(products,settings){
+function msWorkbook(products){
  if(products.length<1||products.length>msProductLimit||products.some(p=>!p.specs.length||p.specs.length>msSpecLimit))throw Error("賣貨便每賣場最多50個商品，每商品最多50個規格");
  const parts=new Map(Object.entries(MYSHIP_TEMPLATE_PARTS).map(([k,v])=>[k,msDecode64(v)]));
  const get=k=>msDec.decode(parts.get(k)),set=(k,v)=>parts.set(k,msEnc.encode(v));
@@ -88,51 +79,49 @@ function msWorkbook(products,settings){
   const header=(old.match(/<sheetData>([\s\S]*?)<\/sheetData>/)?.[1]||"").match(/<row\b[^>]*\br="[1-6]"[^>]*>[\s\S]*?<\/row>/g);
   if(!header||header.length!==6)throw Error("範本表頭格式異常");
   const sample=old.match(/<row r="7"[\s\S]*?<\/row>/)?.[0]||"";
-  const styles=new Map([...sample.matchAll(/<c r="([A-Z]+)7" s="(\d+)"/g)].map(m=>[m[1],m[2]==="49"?"46":m[2]]));
+  const styles=new Map([...sample.matchAll(/<c r="([A-Z]+)7" s="(\d+)"/g)].map(m=>[m[1],m[2]]));
   const body=rows.map((r,i)=>{
    const rowNum=i+7;
    return '<row r="'+rowNum+'" spans="1:'+width+'" ht="27">'+Array.from({length:width},(_,j)=>{
-    const col=column(j),style=styles.get(col)||"46",value=r[j];
+    const col=column(j),style=styles.get(col)||"38",value=r[j];
     return '<c r="'+col+rowNum+'" s="'+style+'"'+(value===undefined||value===null||value===""?"/>":' t="s"><v>'+shared(value)+'</v></c>');
    }).join("")+'</row>';
   }).join("");
   const xml=old.replace(/<sheetData>[\s\S]*?<\/sheetData>/,"<sheetData>"+header.join("")+body+"</sheetData>").replace(/<dimension ref="[^"]+"\s*\/>/,'<dimension ref="A1:'+column(width-1)+(rows.length+6)+'"/>');
   set(name,xml);
  }
- const market=["常溫",settings.market,"",settings.note,settings.limit,"","","","","",String(settings.shipping)];
- replaceRows(1,20,[market]);
  const rows=[];
  for(const p of products){
   p.specs.forEach((s,i)=>{
-   // Official template continuation rows retain E/F/G only; full product info is on the first row.
-   rows.push(i===0?[settings.market,p.name,"",p.description,s.label,"1",String(s.total),"","新品","1","1"]:["","","","",s.label,"1",String(s.total)]);
+   // The new template's example uses continuation rows: D/E/F are spec, quantity and price.
+   rows.push(i===0?[p.name,"",p.description,s.label,"1",String(s.total),"","新品","1","1"]:["","","",s.label,"1",String(s.total)]);
   });
  }
- replaceRows(2,13,rows);
- replaceRows(3,16,[]);
+ replaceRows(1,12,rows);
+ replaceRows(2,15,[]);
  // Preserve original strings (instructions, formatting and references), append values as text.
- const count=[1,2,3,4].reduce((n,i)=>n+(get("xl/worksheets/sheet"+i+".xml").match(/<c\b[^>]*\bt="s"/g)||[]).length,0);
+ const count=[1,2,3].reduce((n,i)=>n+(get("xl/worksheets/sheet"+i+".xml").match(/<c\b[^>]*\bt="s"/g)||[]).length,0);
  sst=sst.replace(/\bcount="\d+"/,'count="'+count+'"').replace(/\buniqueCount="\d+"/,'uniqueCount="'+(unique+additions.length)+'"').replace("</sst>",()=>additions.join("")+"</sst>");
  set("xl/sharedStrings.xml",sst);
  return msZip([...parts]);
 }
 function msExportModal(){
  const selected=sfSelected("export");
- if(!selected.length)throw Error("請先勾選尚未貼上賣場連結的買家");
+ if(!selected.length)throw Error("請先勾選待上架的買家");
  const products=msBuildProducts(selected),files=msFiles(products),aliases=products.flatMap(p=>p.specs.map(s=>({...s,product:p.name}))),changed=aliases.filter(s=>s.nick!==s.label);
  const split=products.some(p=>products.filter(q=>q.group===p.group).length>1);
  const selectedGroups=new Set(selected.map(r=>r[0].groupId));
- const existing=data.orders.some(o=>o.sfId&&o.sfLink&&selectedGroups.has(o.groupId));
- const info='<div class="notice">'+selected.length+' 位／張出貨單｜'+products.length+' 個商品｜'+files.length+' 份官方 .xlsm｜二補合計 '+money(sum(selected,r=>sfTotals(r).amount))+'。每個暱稱規格庫存 1，金額包含一次20元包材；固定運費另外設定。</div>';
- const alerts=(existing?'<div class="notice">本次有團務已曾貼上賣場連結；若要為既有同名商品追加規格，請核對賣貨便的匯入結果，避免重複上架。</div>':"")+(split?'<p class="small-print">超過50個規格的團務，依範本限制自動分為同團務（1）、（2）等商品。</p>':"")+(changed.length?'<p class="small-print">有 '+changed.length+' 個暱稱因重複、特殊字元或長度限制調整規格名稱，請核對下方對照。</p>':"")+(files.length>1?'<p class="small-print">超過50個商品，下載 ZIP（內含多份 .xlsm）。賣貨便是否允許分次追加到同名既有賣場，請依實際上架畫面操作。</p>':"");
+ const existing=data.orders.some(o=>o.sfId&&!sfExportEligible(sfParcel(o.sfId))&&selectedGroups.has(o.groupId));
+ const info='<div class="notice">'+selected.length+' 位／張出貨單｜'+products.length+' 個商品｜'+files.length+' 份官方 .xlsm｜二補合計 '+money(sum(selected,r=>sfTotals(r).amount))+'。每個暱稱規格庫存 1，金額包含一次20元包材；國內運費沿用既有賣場設定，不加入商品金額。</div>';
+ const alerts=(existing?'<div class="notice">本次有團務已有其他上架／出貨紀錄；若要為既有同名商品追加規格，請核對賣貨便的匯入結果，避免重複上架。</div>':"")+(split?'<p class="small-print">超過50個規格的團務，依範本限制自動分為同團務（1）、（2）等商品。</p>':"")+(changed.length?'<p class="small-print">有 '+changed.length+' 個暱稱因重複、特殊字元或長度限制調整規格名稱，請核對下方對照。</p>':"")+(files.length>1?'<p class="small-print">超過50個商品，下載 ZIP（內含多份 .xlsm）。請依序將各份檔案上傳到既有賣場。</p>':"");
  const preview='<details open><summary>檢查商品／規格／價格</summary>'+sfTable(["商品（團務）","運回批次","原社群暱稱","賣貨便規格","價格"],aliases.map(s=>"<tr>"+sfCells([esc(s.product),esc(s.batch),esc(s.nick),esc(s.label),money(s.total)])+"</tr>").join(""))+"</details>";
- showModal("下載賣貨便商品批次上架表單",info+field("marketName","固定賣場名稱",msDefaultMarket,"text",{required:true,help:"必須與賣貨便使用的賣場名稱一致，20字以內。"})+columns(field("fixedShipping","固定運費（NT$）",msDefaultShipping,"number",{min:0,max:100,step:1,required:true}),select("buyerLimit","買家成交限制","不限",["不限","需有成交記錄"]))+area("marketNote","賣場描述（選填）","")+alerts+preview+'<p class="small-print">沿用官方 v2.0 巨集範本，不自動標記上架成功。如賣貨便要求 Excel 驗證，請先用原範本「驗證」再上傳。</p>',async f=>{
-  const settings=msSettings(f),fresh=sfSelected("export");
+ showModal("下載賣貨便批次新增商品表單",info+'<div class="notice">請到既有賣場「'+esc(msDefaultMarket)+'」的批次新增商品功能上傳。新版範本不含賣場名稱及固定運費欄。</div>'+alerts+preview+'<p class="small-print">使用妳提供的官方 v1.1 XLSM 巨集範本。下載不等於已上架；如平台要求 Excel 驗證，請先按「驗證」再上傳。</p>',async ()=>{
+  const fresh=sfSelected("export");
   const snap=r=>JSON.stringify([r[0].sfId,sfTotals(r).amount,r[0].nick,r[0].groupId,groupName(r[0])]);
   if(fresh.length!==selected.length||fresh.some((r,i)=>snap(r)!==snap(selected[i])))throw Error("買家名單／二補金額已變更，請重新開啟匯出確認");
   const batches=msFiles(msBuildProducts(fresh));
-  const date=String(today()).replace(/[^\d]/g,""),filename="17Depot_賣貨便商品批次上架_"+date;
-  const workbooks=batches.map((p,i)=>[filename+(batches.length>1?"_"+String(i+1).padStart(2,"0"):"")+".xlsm",msWorkbook(p,settings)]);
+  const date=String(today()).replace(/[^\d]/g,""),filename="17Depot_賣貨便批次新增商品_"+date;
+  const workbooks=batches.map((p,i)=>[filename+(batches.length>1?"_"+String(i+1).padStart(2,"0"):"")+".xlsm",msWorkbook(p)]);
   if(workbooks.length===1)dl(workbooks[0][0],workbooks[0][1],msMIME);
   else dl(filename+".zip",msZip(workbooks),"application/zip");
   toast("已下載 "+workbooks.length+" 份賣貨便上傳表單；尚未變更出貨進度");

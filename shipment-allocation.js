@@ -18,39 +18,67 @@ function bsProducts(os,b={}){
 const bsRows=b=>data.orders.filter(o=>o.batchId===b.id&&orderQty(o)>0);
 function bsIssue(b,os=bsRows(b)){
  if(!os.length)return "尚無成功購入的運回內容物，請先勾選商品／訂單";
+ if(os.some(o=>!Number.isSafeInteger(orderQty(o))))return "商品成功購入數量必須為正整數，請先核對訂單";
  if(bsBulk(b)&&(!Number.isFinite(Number(b.totalWeight))||bsWeight(b)<=0))return "請先填寫本次運回總重量（大於 0 kg）";
  if(b.intlMode==="rate"&&(bsWeight(b)<=0||b.intlRate===""||b.intlRate==null||!Number.isFinite(Number(b.intlRate))||num(b.intlRate)<0))return "按公斤計價需要有效總重量及每公斤運費";
  if(bsBulk(b)&&bsProducts(os,b).some(p=>!Number.isFinite(p.ratio)||p.ratio<=0))return "商品相對重量必須大於 0";
- if(b.method==="weight"&&os.some(o=>num(o.weight)<=0))return "此批次仍使用舊版逐筆重量分攤；請填重量或改成整箱總重／商品分攤";
+ if(b.method==="weight"&&os.some(o=>!Number.isFinite(Number(o.weight))||num(o.weight)<=0))return "此批次仍使用舊版逐筆重量分攤；請填重量或改成整箱總重／商品分攤";
  return "";
 }
-// Largest-remainder rounding: exact integer NT$ across both product and customer levels.
-function bsSplit(total,entries){
- if(!Number.isSafeInteger(total)||total<0||!entries.length)return null;
- const denominator=sum(entries,e=>e.weight);
- if(!Number.isFinite(denominator)||denominator<=0||entries.some(e=>!Number.isFinite(e.weight)||e.weight<=0))return null;
- const parts=entries.map(e=>({id:e.id,raw:total*e.weight/denominator}));
- const m=new Map(parts.map(p=>[p.id,Math.floor(p.raw)]));
- let rest=total-[...m.values()].reduce((a,b)=>a+b,0);
- parts.sort((a,b)=>(b.raw%1)-(a.raw%1)||String(a.id).localeCompare(String(b.id)));
- for(let i=0;i<rest;i++)m.set(parts[i%parts.length].id,m.get(parts[i%parts.length].id)+1);
- return m;
+// Exact decimal weights avoid floating-point noise at an integer NT$ boundary.
+// Allocate once per product, then multiply its integer unit price by each buyer's quantity.
+function bsDecimal(v){
+ const [mantissa,exponent="0"]=String(Number(v)).toLowerCase().split("e");
+ const [whole,fraction=""]=mantissa.split(".");
+ return {digits:BigInt(whole+fraction),scale:fraction.length-Number(exponent)};
+}
+function bsIntegerWeights(values){
+ const parts=values.map(bsDecimal);
+ const scale=Math.max(0,...parts.map(p=>p.scale));
+ return parts.map(p=>p.digits*10n**BigInt(scale-p.scale));
+}
+function bsCostBasis(b,total){
+ // Preserve the booked whole-dollar cost, but never lose fractional rate costs before unit ceiling.
+ let intl=bsDecimal(Math.max(0,num(b.intl)));
+ if(b.intlMode==="rate"){
+  const weight=bsDecimal(bsWeight(b)),rate=bsDecimal(num(b.intlRate));
+  intl={digits:weight.digits*rate.digits,scale:weight.scale+rate.scale};
+ }
+ const parts=[intl,bsDecimal(num(b.krDomestic)),bsDecimal(num(b.other))];
+ const scale=Math.max(0,...parts.map(p=>p.scale)),denominator=10n**BigInt(scale);
+ const raw=parts.reduce((a,p)=>a+p.digits*10n**BigInt(scale-p.scale),0n);
+ const booked=BigInt(total)*denominator;
+ return {numerator:raw>booked?raw:booked,denominator};
 }
 function bsAllocation(b,os=bsRows(b)){
  if(bsIssue(b,os))return null;
  const total=batchTotal(b);
- if(!bsBulk(b))return bsSplit(total,os.map(o=>({id:o.id,weight:b.method==="weight"?num(o.weight):orderQty(o)})));
+ if(!Number.isSafeInteger(total)||total<0||os.some(o=>!Number.isSafeInteger(orderQty(o))))return null;
  const products=bsProducts(os,b);
- const amounts=bsSplit(total,products.map(p=>({id:p.key,weight:p.qty*p.ratio})));
- if(!amounts)return null;
+ // Legacy actual-weight drafts pool all weights of the same product before calculating a uniform unit fee.
+ const weights=b.method==="weight"?bsIntegerWeights(os.map(o=>num(o.weight))):bsIntegerWeights(products.map(p=>bsBulk(b)?p.ratio:1));
+ const orderWeights=new Map(os.map((o,i)=>[o.id,weights[i]]));
+ const productWeights=products.map((p,i)=>b.method==="weight"?p.items.reduce((n,o)=>n+orderWeights.get(o.id),0n):weights[i]*BigInt(p.qty));
+ const denominator=productWeights.reduce((n,w)=>n+w,0n);
+ if(denominator<=0n)return null;
+ const cost=bsCostBasis(b,total);
  const m=new Map();
- for(const p of products){
-  const shares=bsSplit(amounts.get(p.key),p.items.map(o=>({id:o.id,weight:orderQty(o)})));
-  if(!shares)return null;
-  for(const [id,amount] of shares)m.set(id,amount);
+ for(const [i,p] of products.entries()){
+  const divisor=denominator*BigInt(p.qty)*cost.denominator;
+  const numerator=cost.numerator*productWeights[i];
+  // Ceiling of the exact per-unit charge, never distribute remainder unequally.
+  const unit=(numerator+divisor-1n)/divisor;
+  for(const o of p.items){
+   const amount=Number(unit*BigInt(orderQty(o)));
+   if(!Number.isSafeInteger(amount))return null;
+   m.set(o.id,amount);
+  }
  }
- return m;
+ const charged=sum([...m.values()],v=>v);
+ return Number.isSafeInteger(charged)&&charged>=total?m:null;
 }
+// Historic confirmed amounts stay frozen; drafts and newly confirmed batches use uniform unit ceilings.
+const bsHistoric=b=>b.status==="已確認"&&!!b.allocation&&b.allocationRule!=="unit-ceil";
 function bsActualAllocation(b){return b.status==="已確認"&&b.allocation?new Map(Object.entries(b.allocation)):bsAllocation(b)}
 function bsProductBreakdown(b,os=bsRows(b),a=bsActualAllocation(b)){
  const items=bsProducts(os,b);
@@ -67,7 +95,7 @@ function bsProductTable(b,os=bsRows(b),a=bsActualAllocation(b)){
  const items=bsProductBreakdown(b,os,a);
  if(!items.length)return empty("尚未加入運回內容物");
  const sumQty=sum(items,p=>p.qty);
- const header=`<thead><tr><th>運回內容物</th><th class="num">份數</th>${bsBulk(b)?'<th class="num">相對單件重量</th>':""}<th class="num">分攤重量</th><th class="num">平均每件運回費</th><th class="num">運回費合計</th></tr></thead>`;
+ const header=`<thead><tr><th>運回內容物</th><th class="num">份數</th>${bsBulk(b)?'<th class="num">相對單件重量</th>':""}<th class="num">分攤重量</th><th class="num">${bsHistoric(b)?"平均每件運回費（舊）":"每件二補運回費"}</th><th class="num">運回費合計</th></tr></thead>`;
  const foot=`<tr class="ot-sum-row"><th>合計</th><td class="num">${sumQty}</td>${bsBulk(b)?"<td></td>":""}<td class="num">${bsWeight(b)>0?bsKg(bsWeight(b)):b.method==="weight"?bsKg(sum(os,o=>o.weight)):"—"}</td><td></td><td class="num">${a?money(sum(items,p=>p.amount)):"—"}</td></tr>`;
  const body=items.map(p=>`<tr><td><strong>${esc(p.title)}</strong>${items.some(x=>x.title===p.title&&x.groupId!==p.groupId)?`<small class="ot-line">${esc(p.group)}</small>`:""}</td><td class="num">${p.qty}</td>${bsBulk(b)?`<td class="num">${esc(p.ratio)}×</td>`:""}<td class="num">${p.weight===null?"—":bsKg(p.weight)}</td><td class="num">${p.unit===null?"—":bsAverage(p.unit)}</td><td class="num">${p.amount===null?"—":money(p.amount)}</td></tr>`).join("");
  return `<div class="ot-scroll bs-products"><table class="ot-table data-table">${header}<tbody>${foot}${body}</tbody></table></div>`;
@@ -75,7 +103,7 @@ function bsProductTable(b,os=bsRows(b),a=bsActualAllocation(b)){
 function bsPage(){
  const bs=byNewest(data.batches).filter(b=>matches(filters.bq,b.name,b.note,b.tracking,countryOf(b))&&(!filters.bc||countryOf(b)===filters.bc));
  return head("運回／二補","輸入整批總重、運費與運回商品，自動分攤每件商品及各買家的運回費。",btn("＋ 新增運回","batch","","primary"))+
- `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤；確認分攤後，才可正式開立二補。</div>
+ `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，才可正式開立二補。</div>
  <div class="card filters">${filterInput("bq","搜尋批次","批次名稱／物流單號")}${filterSelect("bc","運回地區",countries)}</div>
  <div class="stack-list">${bs.map(b=>{
   const os=bsRows(b),items=bsProducts(os,b),a=bsActualAllocation(b),issue=b.status==="已確認"?"":bsIssue(b,os);
@@ -86,7 +114,8 @@ function bsPage(){
   <div class="item-meta"><span>境內運費 <strong>${money(b.krDomestic)}</strong></span><span>其他費用 <strong>${money(b.other)}</strong></span><span>商品 <strong>${items.length} 種・${sum(os,orderQty)} 件</strong></span><span>訂單 <strong>${os.length} 筆</strong></span>${b.tracking?`<span>物流單號 <strong>${esc(b.tracking)}</strong></span>`:""}</div>
   ${issue?`<div class="notice">${esc(issue)}</div>`:""}
   ${bsProductTable(b,os,a)}
-  ${items.length>1&&bsBulk(b)?`<p class="small-print">${items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。"} 平均每件供參考，實際各筆以整數分攤，合計與運回費一致。</p>`:`<p class="small-print">平均每件供參考，實際各筆以整數分攤，合計與運回費一致。</p>`}
+  ${a?`<div class="item-meta"><span>分攤應收總額 <strong>${money(sum([...a.values()],v=>v))}</strong></span><span>分攤差額（應收－成本） <strong>${money(sum([...a.values()],v=>v)-batchTotal(b))}</strong></span></div>`:""}
+  <p class="small-print">${items.length>1&&bsBulk(b)?(items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。")+" ":""}${bsHistoric(b)?"此批為舊版已確認分攤，保留原始金額，不會自動重算。":"每款商品單件運回費無條件進位，同款同價，再乘購買數量；應收總額可高於運回費成本，不會低於成本。"} 包材、國內運費及尾款等另計。</p>
   ${os.length?`<details class="fi-fallback bs-buyer-list"><summary>查看買家分攤及二補預估（${os.length} 筆品項）</summary><div class="ot-scroll"><table class="ot-table data-table"><thead><tr><th>社群暱稱／商品</th><th class="num">份數</th><th class="num">運回分攤</th><th class="num">二補金額</th></tr></thead><tbody>${os.map(o=>`<tr><td>${esc(o.nick)} · ${esc(o.title)}</td><td class="num">${orderQty(o)}</td><td class="num">${a?money(a.get(o.id)||0):"待分攤"}</td><td class="num">${a?money(second(o,true)):"—"}${o.secondReady?"":'<small class="ot-line">未開帳</small>'}</td></tr>`).join("")}</tbody></table></div></details>`:""}
   ${b.note?`<p class="muted">${esc(b.note)}</p>`:""}<div class="item-actions">
   ${b.status==="已確認"?btn("解除確認","unlock",b.id):btn("加入／管理訂單","manage-batch",b.id,"primary")+btn("編輯總重／運費","batch",b.id)+(bsBulk(b)?"":btn("改用整箱分攤","batch-bulk",b.id))}
@@ -143,8 +172,9 @@ async function bsLockBatch(id){
  const issue=bsIssue(b);if(issue)throw Error(issue);
  const a=bsAllocation(b);if(!a||!a.size)throw Error("分攤計算失敗，請核對商品及金額");
  const count=sum(bsRows(b),orderQty);
- if(!confirm(`確認鎖定 ${count} 件商品的運回分攤，合計 ${money(batchTotal(b))}？此操作不會自動收款。`))return;
- await save("batches",{...b,status:"已確認",intl:bsIntl(b),allocation:Object.fromEntries(a)});toast("已確認商品運回費分攤")
+ const charged=sum([...a.values()],v=>v);
+ if(!confirm(`確認鎖定 ${count} 件商品的運回分攤？實際運回成本 ${money(batchTotal(b))}，分攤應收 ${money(charged)}（進位差額 ${money(charged-batchTotal(b))}）。此操作不會自動收款。`))return;
+ await save("batches",{...b,status:"已確認",intl:bsIntl(b),allocationRule:"unit-ceil",allocation:Object.fromEntries(a)});toast("已確認商品運回費分攤")
 }
 async function bsOpenSecond(id){
  const b=val(id,"batches");if(!b||b.status!=="已確認"||!b.allocation)throw Error("請先確認此批次的運回分攤");

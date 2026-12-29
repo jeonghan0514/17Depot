@@ -31,3 +31,21 @@
 .rc-method{width:172px;max-width:100%;min-height:33px;border:1px solid var(--line);border-radius:7px;background:white;font:inherit;color:var(--ink)}
 .rc-tail{min-width:116px;white-space:nowrap!important;color:var(--primary-dark);font-weight:650}
 .rp-table{min-width:880px}.rp-table .ot-num{min-width:90px}.rp-table .ot-actions .btn{font-size:.75rem;padding:5px 8px;min-height:32px}
+/* v1.7 spreadsheet layout: columns size to text, never wrap; scroll within the table. */
+.ot-card,.ot-stack,.ot-scroll{min-width:0;max-width:100%}
+.ot-scroll{overflow-x:auto;overflow-y:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+.ot-table{width:max-content;min-width:100%;table-layout:auto}
+.ot-table th,.ot-table td,.ot-table thead th{white-space:nowrap;overflow-wrap:normal;word-break:normal;max-width:none}
+.ot-table .ot-name{width:auto;min-width:142px;max-width:none}
+.ot-table .ot-product-head{width:auto;min-width:96px;max-width:none;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.ot-table .ot-buyer-name,.ot-table .ot-line,.ot-table .ot-sub{display:inline;white-space:nowrap;overflow-wrap:normal;word-break:normal;margin-top:0}
+.ot-table .ot-line,.ot-table .ot-sub{margin-left:5px}
+.ot-table .badge,.ot-card .ot-table .badge{max-width:none;white-space:nowrap}
+.ot-table .ot-status,.ot-table .ot-action{white-space:nowrap}
+.ot-table .ot-item{max-width:none;overflow-wrap:normal}
+@media(max-width:760px){.ot-table .ot-name{width:auto;min-width:108px;max-width:none}.ot-table .ot-product-head{width:auto;min-width:86px;max-width:none}}
+/* Wider tables in reconciliation are still contained in their own horizontal viewport. */
+.ot-table.rc-table,.ot-table.rp-table{min-width:100%}
+.table-wrap{max-width:100%;min-width:0;overflow-x:auto}
+.data-table{width:max-content;min-width:100%;table-layout:auto}
+.data-table th,.data-table td{white-space:nowrap;overflow-wrap:normal;word-break:normal}

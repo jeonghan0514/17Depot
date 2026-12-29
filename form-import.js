@@ -152,6 +152,8 @@ function fiRenderMap(){
  <p class="subdued">填單匯款資訊將帶入收款對帳；匯入時不會認列實收，確認銀行入帳後再勾選。</p>
  <div class="form-row"><div class="form-group"><label for="fiCurrency">採購幣別</label><select id="fiCurrency">${currencies.map(([v,l])=>fiOption(v,l,conf.currency)).join("")}</select></div><div class="form-group"><label for="fiRate">採購匯率（1 外幣 = NT$）</label><input id="fiRate" type="number" min="0" step="0.000001" value="${esc(conf.rate)}" placeholder="選填；採購後可修改"></div></div>
  <div class="form-group"><label for="fiPayer">預設代墊人（選填）</label><input id="fiPayer" type="text" value="${esc(conf.payer||"")}" placeholder="可留空"></div>
+ <div class="form-row"><div class="form-group"><label for="fiSaleRound">本次匯入販售批次（選填）</label><input id="fiSaleRound" type="text" placeholder="例如：一販／二販／三販"></div><div class="form-group"><label for="fiSellerShipDate">本次賣家預計出貨日（選填）</label><input id="fiSellerShipDate" type="date"></div></div>
+ <p class="subdued">只套用本次新匯入的訂單；不同商品或販售批次可之後到團務管理批次調整。</p>
  <div class="field-section">3. 設定各商品與數量、售價</div>
  <div class="subdued">如果表單每個商品各有一個數量欄位，就逐一點選該欄位，輸入你的商品單價；空白、0 或不購買會跳過。若表單有商品款式欄，也可以直接把欄位內容作為商品名稱。</div>
  <div class="button-row" style="margin:10px 0"><button id="fiBulkToggle" type="button" class="btn secondary">批次選擇商品數量欄</button></div><div id="fiBulk" hidden></div><div id="fiProducts"></div>
@@ -185,7 +187,7 @@ function fiRenderProducts(){
  root.querySelectorAll("[data-fi-remove]").forEach(b=>b.onclick=()=>{fi.products=fiReadProducts();if(fi.products.length>1)fi.products.splice(Number(b.dataset.fiRemove),1);fiRenderProducts();fiInvalidate()});
 }
 function fiReadProducts(){return fi.products.map((_,i)=>({title:fiText(fiEl("fiTitle"+i)?.value),titleCol:fiEl("fiTitleCol"+i)?.value??"",qtyCol:fiEl("fiQty"+i)?.value??"",priceMode:fiEl("fiPriceMode"+i)?.value||"fixed",price:fiEl("fiPrice"+i)?.value??"",priceCol:fiEl("fiPriceCol"+i)?.value??"",cost:fiEl("fiCost"+i)?.value??""}))}
-function fiReadConfig(){let v=id=>fiEl(id)?.value??"";return {nick:v("fiNick"),line:v("fiLine"),date:v("fiDate"),declared:v("fiDeclared"),last5:v("fiLast5"),transferDate:v("fiTransferDate"),transferBank:v("fiTransferBank"),transferName:v("fiTransferName"),transferMethod:v("fiTransferMethod"),note:v("fiNote"),currency:v("fiCurrency"),rate:v("fiRate"),payer:fiText(v("fiPayer")),products:fiReadProducts()}}
+function fiReadConfig(){let v=id=>fiEl(id)?.value??"";return {nick:v("fiNick"),line:v("fiLine"),date:v("fiDate"),declared:v("fiDeclared"),last5:v("fiLast5"),transferDate:v("fiTransferDate"),transferBank:v("fiTransferBank"),transferName:v("fiTransferName"),transferMethod:v("fiTransferMethod"),note:v("fiNote"),currency:v("fiCurrency"),rate:v("fiRate"),payer:fiText(v("fiPayer")),saleRound:fiText(v("fiSaleRound")),sellerShipDate:fiText(v("fiSellerShipDate")),products:fiReadProducts()}}
 const fiCell=(row,index)=>index===""||index==null?"":fiText(row.cells[Number(index)]);
 function fiNoPurchase(v){return /^(?:0|無|不購買|不購入|不需要|不訂購|不跟團|否|未選購|未購買|no|none|n\/a|—|-|不購|不買|不選購|不需要購買)$/i.test(fiText(v))||fiText(v)===""}
 function fiQtyValue(text){
@@ -249,7 +251,7 @@ async function fiBuildOrders(config){
     const responseId=stamp?stamp+"|"+norm(nick)+"|"+norm(line):"row:"+row.n+"|"+norm(nick)+"|"+fiHash(JSON.stringify(row.cells));
     const responseKey=await fiDigest(JSON.stringify([g.id,...source,responseId]));
     const key=await fiDigest(JSON.stringify([g.id,...source,responseId,p.qtyCol,p.titleCol,p.titleCol===""&&p.qtyCol===""?p.title:""]));
-    const o={groupId:g.id,nick,lineName:line,title,qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待商品款對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n,sourceProductOrder:i,sourceResponseKey:responseKey,formPayment:{amountRaw:declared,last5,stamp,transferDate:fiCell(row,config.transferDate),bank:fiCell(row,config.transferBank),payerName:fiCell(row,config.transferName),method:fiCell(row,config.transferMethod)}};
+    const o={groupId:g.id,nick,lineName:line,title,saleRound:fiText(config.saleRound),sellerShipDate:fiText(config.sellerShipDate),qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待商品款對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n,sourceProductOrder:i,sourceResponseKey:responseKey,formPayment:{amountRaw:declared,last5,stamp,transferDate:fiCell(row,config.transferDate),bank:fiCell(row,config.transferBank),payerName:fiCell(row,config.transferName),method:fiCell(row,config.transferMethod)}};
     if(existingSource.has(key)||seen.has(key))rowOrders.push({skip:true,n:row.n,o,reason:"這筆表單品項已匯入／同批重複"});
     else if(manual.has(fiManualKey(o)))rowOrders.push({skip:true,n:row.n,o,reason:"疑似已有相同手動或 CSV 訂單"});
     else rowOrders.push({skip:false,n:row.n,o});
@@ -272,7 +274,7 @@ async function fiPreview(){
  if(count>400)warnings+=`<div class="depot-error">此範圍會建立 ${count} 筆訂單，請縮小讀取範圍至單次不超過 400 筆。</div>`;
  el.innerHTML=`<div class="field-section">4. 確認預覽</div><div class="due-grid"><div><small>可新增訂單</small><strong>${count}</strong></div><div><small>商品金額合計</small><strong>${money(total)}</strong></div><div><small>跳過重複</small><strong>${skips}</strong></div></div><p class="muted">讀取 ${fi.rows.length} 列回覆；${result.noItems} 列沒有配對到購買商品。所有新訂單預設「待商品款對帳」。</p>${warnings}${formImportPreviewTable(result.newOrders)}`;
  if(!errors&&count&&count<=400){
-  fi.preview={...result,config,groupId:fiID()};localStorage.setItem(fiKey(),JSON.stringify(config));
+  fi.preview={...result,config,groupId:fiID()};localStorage.setItem(fiKey(),JSON.stringify({...config,saleRound:"",sellerShipDate:""}));
   currentModal=async()=>fiCommit();fiEl("saveModal").disabled=false;
  }
  }catch(e){fiErr(e.message)}finally{btn.disabled=false}

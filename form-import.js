@@ -245,7 +245,7 @@ async function fiBuildOrders(config){
     // Timestamp plus buyer identifies an appended form response; row number is used only if no timestamp.
     const responseId=stamp?stamp+"|"+norm(nick)+"|"+norm(line):"row:"+row.n+"|"+norm(nick)+"|"+fiHash(JSON.stringify(row.cells));
     const key=await fiDigest(JSON.stringify([g.id,...source,responseId,p.qtyCol,p.titleCol,p.titleCol===""&&p.qtyCol===""?p.title:""]));
-    const o={groupId:g.id,nick,lineName:line,title,qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待一補對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n};
+    const o={groupId:g.id,nick,lineName:line,title,qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待一補對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n,sourceProductOrder:i};
     if(existingSource.has(key)||seen.has(key))rowOrders.push({skip:true,n:row.n,o,reason:"這筆表單品項已匯入／同批重複"});
     else if(manual.has(fiManualKey(o)))rowOrders.push({skip:true,n:row.n,o,reason:"疑似已有相同手動或 CSV 訂單"});
     else rowOrders.push({skip:false,n:row.n,o});
@@ -266,7 +266,7 @@ async function fiPreview(){
  if(errors)warnings+=`<div class="depot-error"><strong>${errors} 列有問題，修正後才可匯入：</strong>${result.errors.slice(0,15).map(e=>`<div>第 ${e.n} 列：${esc(e.message)}</div>`).join("")}${errors>15?"<div>另有其他錯誤。</div>":""}</div>`;
  if(skips)warnings+=`<details class="fi-fallback"><summary>已跳過 ${skips} 筆疑似重複訂單</summary>${result.skipped.slice(0,20).map(r=>`<div class="info-line"><span>第 ${r.n} 列：${esc(r.o.nick)} · ${esc(r.o.title)}</span><small>${esc(r.reason)}</small></div>`).join("")}</details>`;
  if(count>400)warnings+=`<div class="depot-error">此範圍會建立 ${count} 筆訂單，請縮小讀取範圍至單次不超過 400 筆。</div>`;
- el.innerHTML=`<div class="field-section">4. 確認預覽</div><div class="due-grid"><div><small>可新增訂單</small><strong>${count}</strong></div><div><small>一補應收合計</small><strong>${money(total)}</strong></div><div><small>跳過重複</small><strong>${skips}</strong></div></div><p class="muted">讀取 ${fi.rows.length} 列回覆；${result.noItems} 列沒有配對到購買商品。以下顯示前 20 筆新訂單。所有新訂單預設「待一補對帳」。</p>${warnings}${result.newOrders.slice(0,20).map(o=>`<div class="info-line"><span>第 ${o.sourceRow} 列｜${esc(o.nick)} · ${esc(o.title)} × ${o.qty}</span><strong>${money(first(o))}</strong></div>`).join("")||empty("沒有可新增的訂單")}`;
+ el.innerHTML=`<div class="field-section">4. 確認預覽</div><div class="due-grid"><div><small>可新增訂單</small><strong>${count}</strong></div><div><small>一補應收合計</small><strong>${money(total)}</strong></div><div><small>跳過重複</small><strong>${skips}</strong></div></div><p class="muted">讀取 ${fi.rows.length} 列回覆；${result.noItems} 列沒有配對到購買商品。所有新訂單預設「待一補對帳」。</p>${warnings}${formImportPreviewTable(result.newOrders)}`;
  if(!errors&&count&&count<=400){
   fi.preview={...result,config,groupId:fiID()};localStorage.setItem(fiKey(),JSON.stringify(config));
   currentModal=async()=>fiCommit();fiEl("saveModal").disabled=false;

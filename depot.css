@@ -60,3 +60,9 @@
 @media(max-width:760px){.bo-controls .muted{margin-left:0;flex-basis:100%}.bo-table-wrap{max-height:38dvh}}
 /* Keep the multi-select list wider on desktop without changing normal editors. */
 .depot-dialog:has(.bo-table-wrap){width:min(96vw,1100px)}
+/* v1.9 total shipment weight and product-level allocation. */
+.bs-products{margin:10px 0;max-height:50vh;border:1px solid var(--line);border-radius:9px}
+.bs-products .data-table{border-collapse:separate;border-spacing:0}
+.bs-products .data-table th,.bs-products .data-table td{padding:9px 10px;vertical-align:middle}
+.bs-buyer-list{margin-top:12px}
+.bo-contents{font-size:.8rem;overflow-wrap:anywhere;max-height:88px;overflow:auto;margin:7px 0}

@@ -103,24 +103,24 @@ function bsProductTable(b,os=bsRows(b),a=bsActualAllocation(b)){
 function bsPage(){
  const bs=byNewest(data.batches).filter(b=>matches(filters.bq,b.name,b.note,b.tracking,countryOf(b))&&(!filters.bc||countryOf(b)===filters.bc));
  return head("運回／二補","輸入整批總重、運費與運回商品，自動分攤每件商品及各買家的運回費。",btn("＋ 新增運回","batch","","primary"))+
- `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，才可正式開立二補。</div>
+ `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，整批產生賣貨便寄件單，每張自動加 20 元包材。</div>
  <div class="card filters">${filterInput("bq","搜尋批次","批次名稱／物流單號")}${filterSelect("bc","運回地區",countries)}</div>
  <div class="stack-list">${bs.map(b=>{
   const os=bsRows(b),items=bsProducts(os,b),a=bsActualAllocation(b),issue=b.status==="已確認"?"":bsIssue(b,os);
   const totalWeight=bsWeight(b)>0?bsWeight(b):b.method==="weight"?sum(os,o=>o.weight):0;
-  const pending=os.filter(o=>!o.secondReady).length;
+  const pending=os.filter(o=>!o.secondReady&&!sfClosed(o)).length;
   return `<article class="item-card"><div class="item-title"><div><h3>${esc(b.name)}</h3><p class="muted">${esc(countryOf(b))} · ${date(b.date)} · ${esc(bsMethod(b))} · 代墊：${esc(b.payer||"未設定")}</p></div>${badge(b.status,b.status==="已確認"?"good":"warn")}</div>
   <div class="due-grid"><div><small>本次總重</small><strong>${totalWeight>0?bsKg(totalWeight):"未填"}</strong></div><div><small>國際運費</small><strong>${money(bsIntl(b))}</strong>${b.intlMode==="rate"?`<small>${bsAverage(num(b.intlRate))}／kg</small>`:""}</div><div><small>運回費總額（含境內／其他）</small><strong>${money(batchTotal(b))}</strong></div></div>
   <div class="item-meta"><span>境內運費 <strong>${money(b.krDomestic)}</strong></span><span>其他費用 <strong>${money(b.other)}</strong></span><span>商品 <strong>${items.length} 種・${sum(os,orderQty)} 件</strong></span><span>訂單 <strong>${os.length} 筆</strong></span>${b.tracking?`<span>物流單號 <strong>${esc(b.tracking)}</strong></span>`:""}</div>
   ${issue?`<div class="notice">${esc(issue)}</div>`:""}
   ${bsProductTable(b,os,a)}
   ${a?`<div class="item-meta"><span>分攤應收總額 <strong>${money(sum([...a.values()],v=>v))}</strong></span><span>分攤差額（應收－成本） <strong>${money(sum([...a.values()],v=>v)-batchTotal(b))}</strong></span></div>`:""}
-  <p class="small-print">${items.length>1&&bsBulk(b)?(items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。")+" ":""}${bsHistoric(b)?"此批為舊版已確認分攤，保留原始金額，不會自動重算。":"每款商品單件運回費無條件進位，同款同價，再乘購買數量；應收總額可高於運回費成本，不會低於成本。"} 包材、國內運費及尾款等另計。</p>
-  ${os.length?`<details class="fi-fallback bs-buyer-list"><summary>查看買家分攤及二補預估（${os.length} 筆品項）</summary><div class="ot-scroll"><table class="ot-table data-table"><thead><tr><th>社群暱稱／商品</th><th class="num">份數</th><th class="num">運回分攤</th><th class="num">二補金額</th></tr></thead><tbody>${os.map(o=>`<tr><td>${esc(o.nick)} · ${esc(o.title)}</td><td class="num">${orderQty(o)}</td><td class="num">${a?money(a.get(o.id)||0):"待分攤"}</td><td class="num">${a?money(second(o,true)):"—"}${o.secondReady?"":'<small class="ot-line">未開帳</small>'}</td></tr>`).join("")}</tbody></table></div></details>`:""}
+  <p class="small-print">${items.length>1&&bsBulk(b)?(items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。")+" ":""}${bsHistoric(b)?"此批為舊版已確認分攤，保留原始金額，不會自動重算。":"每款商品單件運回費無條件進位，同款同價，再乘購買數量；應收總額可高於運回費成本，不會低於成本。"} 每張賣貨便寄件單另加固定 20 元包材及尾款等；國內運費由平台另收。</p>
+  ${sfBatchBuyerTable(b,os,a)}
   ${b.note?`<p class="muted">${esc(b.note)}</p>`:""}<div class="item-actions">
   ${b.status==="已確認"?btn("解除確認","unlock",b.id):btn("加入／管理訂單","manage-batch",b.id,"primary")+btn("編輯總重／運費","batch",b.id)+(bsBulk(b)?"":btn("改用整箱分攤","batch-bulk",b.id))}
-  ${btn("查看分配訂單","view-batch",b.id)}
-  ${b.status==="已確認"?(pending?btn("整批開立二補","batch-open-second",b.id,"primary"):`<span class="badge good">已開立二補</span>`):btn("確認分攤","lock",b.id,"primary")}
+  ${btn("查看分配訂單","view-batch",b.id)}${b.status==="已確認"?btn("查看賣貨便清單","sf-view-batch",b.id):""}
+  ${b.status==="已確認"?(pending?btn("整批產生賣貨便單","batch-open-second",b.id,"primary"):`<span class="badge good">已產生二補</span>`):btn("確認分攤","lock",b.id,"primary")}
   ${btn("刪除","del-batches",b.id)}</div></article>`;
  }).join("")||empty("尚未建立運回批次")}</div>`;
 }
@@ -176,28 +176,4 @@ async function bsLockBatch(id){
  if(!confirm(`確認鎖定 ${count} 件商品的運回分攤？實際運回成本 ${money(batchTotal(b))}，分攤應收 ${money(charged)}（進位差額 ${money(charged-batchTotal(b))}）。此操作不會自動收款。`))return;
  await save("batches",{...b,status:"已確認",intl:bsIntl(b),allocationRule:"unit-ceil",allocation:Object.fromEntries(a)});toast("已確認商品運回費分攤")
 }
-async function bsOpenSecond(id){
- const b=val(id,"batches");if(!b||b.status!=="已確認"||!b.allocation)throw Error("請先確認此批次的運回分攤");
- if(!rcSyncReady())throw Error("資料同步中，請稍後再試");
- const rows=bsRows(b).filter(o=>!o.secondReady);
- if(!rows.length){toast("本批已開立二補");return}
- if(rows.some(o=>!(o.id in b.allocation)))throw Error("部分訂單尚無確認的運回分攤，請先核對");
- if(!confirm(`確認將此運回批次 ${rows.length} 筆訂單正式開立二補？二補金額合計 ${money(sum(rows,o=>second(o,true)))}。不會自動登記收款。`))return;
- const now=new Date().toISOString();
- if(mode==="demo"){
-  const ids=new Set(rows.map(o=>o.id));data.orders=data.orders.map(o=>ids.has(o.id)?{...o,secondReady:true,updatedAt:now}:o);commitLocal();render();toast("已整批開立 "+rows.length+" 筆二補");return;
- }
- if(mode!=="cloud"||!user)throw Error("尚未登入");
- let done=0;
- for(let i=0;i<rows.length;i+=350){
-  const chunk=rows.slice(i,i+350);
-  try{await api.runTransaction(db,async tx=>{
-   const br=api.doc(db,"depot_batches",id),refs=chunk.map(o=>api.doc(db,"depot_orders",o.id));
-   const snaps=await Promise.all([br,...refs].map(r=>tx.get(r)));
-   const batch=snaps[0].exists()?snaps[0].data():null;if(!batch||batch.status!=="已確認"||!batch.allocation)throw Error("運回批次已變更");
-   for(let j=0;j<chunk.length;j++){const snap=snaps[j+1];if(!snap.exists()||snap.data().batchId!==id||orderQty(snap.data())<=0||!(chunk[j].id in batch.allocation))throw Error("部分訂單已變更，請重新核對")}
-   for(let j=0;j<chunk.length;j++)if(!snaps[j+1].data().secondReady)tx.update(refs[j],{secondReady:true,updatedAt:now});
-  });done+=chunk.length}catch(e){throw Error((done?"已處理 "+done+" 筆，請重新核對其餘訂單。":"")+(e.message||"開帳失敗"))}
- }
- toast("已整批開立 "+done+" 筆二補");
-}
+async function bsOpenSecond(id){return sfOpenBatch(id)}

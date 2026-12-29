@@ -175,14 +175,14 @@ function rpPaymentsPage(){
   return matches(filters.pq,o.nick,o.lineName,groupName(o),...list.map(x=>x.title),...ps.map(x=>x.last5))&&(!filters.pstage||filters.pstage==="first"&&rpGap(list,"商品金額")>0||filters.pstage==="second"&&(rpGap(list,"二補")>0||list.some(x=>!x.secondReady&&carried(x)>0))||filters.pstage==="refund"&&(rpGap(list,"商品金額")<0||rpGap(list,"二補")<0)||filters.pstage==="paid"&&rpGap(list,"商品金額")===0&&rpGap(list,"二補")===0&&!list.some(x=>!x.secondReady&&carried(x)>0));
  });
  const groups=new Map();for(const b of buyers){const k=b.items[0].groupId;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(b)}
- const h=head("收款對帳","以買家實際匯款總額核對商品金額與二補。",btn("＋ 新增收款／退款","payment","","primary"));
+ const h=head("收款對帳","對帳商品款；賣貨便二補在出貨管理登記平台實際入帳，不影響寄件進度。",btn("＋ 新增收款／退款","payment","","primary"));
  const summary=`<div class="metrics">${metric("商品金額",money(sum(os,first)))}${metric("商品款實收",money(sum(os,o=>paid(o,"商品金額"))))}${metric("尾款併二補",money(sum(os,o=>carried(o))),"尚未開帳 "+money(sum(os.filter(o=>!o.secondReady),o=>carried(o))))}${metric("二補已開帳／實收",money(sum(os,o=>second(o))),"實收 "+money(sum(os,o=>paid(o,"二補"))))}${metric("實收淨額",money(sum(os,o=>paid(o,"商品金額")+paid(o,"二補"))),"扣除退款","positive")}</div>`;
  const f=`<div class="card filters">${filterInput("pq","搜尋","買家／品項／末五碼")}${filterSelect("pg","團務",listGroups())}${filterSelect("pc","表單對帳狀態",[["pending","待勾選"],["done","已確認"],["review","需人工核對"]])}</div>`;
  const ledgers=[...groups.values()].map(bs=>`<section class="ot-card"><div class="ot-group-head"><h3>${esc(groupName(bs[0].items[0]))}</h3><small>${bs.length} 位買家</small></div><div class="ot-scroll" tabindex="0"><table class="ot-table rp-table"><thead><tr><th class="ot-frozen ot-name">社群暱稱</th><th class="ot-num">商品金額</th><th class="ot-num">商品款實收</th><th class="ot-num">尾款併二補</th><th class="ot-num">二補金額</th><th>操作</th></tr></thead><tbody>${bs.map(b=>{
   const os=b.items,o=os[0],secondGap=rpGap(os,"二補");
   return `<tr><th class="ot-frozen ot-name">${otBuyerName(b)}</th><td class="ot-num">${money(sum(os,first))}</td><td class="ot-num">${money(rpPaid(os,"商品金額"))}</td><td class="ot-num">${money(rpCarry(os))}</td><td class="ot-num">${os.some(x=>x.secondReady)?money(sum(os,x=>second(x))):"未開帳"}${secondGap<0?`<small class="ot-line">待退 ${money(-secondGap)}</small>`:""}${sum(os.filter(x=>!x.secondReady),x=>carried(x))>0?`<small class="ot-line">待開帳尾款 ${money(sum(os.filter(x=>!x.secondReady),x=>carried(x)))}</small>`:""}</td><td><div class="ot-actions">${btn("收款","payment-for",o.id,"primary")}${btn("紀錄","buyer-receipts",o.id)}${btn("對帳單","statement",o.id)}</div></td></tr>`;
  }).join("")}</tbody></table></div></section>`).join("");
- return h+summary+f+rcRender()+`<div class="overview-heading" style="margin-top:22px"><h2>買家收款總表</h2></div><div class="card filters">${filterSelect("pstage","帳款狀態",[["first","商品款待收"],["second","二補待收／尾款待併"],["refund","待退款"],["paid","已開帳款項付清"]])}</div><p class="small-print ot-hint">每人每個團務一列。新增收款直接輸入整筆實收總額，所有紀錄集中於「紀錄」。</p><div class="ot-stack">${ledgers||empty("沒有符合條件的買家")}</div>`;
+ return h+summary+f+rcRender()+`<div class="overview-heading" style="margin-top:22px"><h2>買家收款總表</h2></div><div class="card filters">${filterSelect("pstage","帳款狀態",[["first","商品款待收"],["second","賣貨便待入帳／尾款待併"],["refund","待退款"],["paid","已開帳款項付清"]])}</div><p class="small-print ot-hint">每人每個團務一列。新增收款直接輸入整筆實收總額，所有紀錄集中於「紀錄」。</p><div class="ot-stack">${ledgers||empty("沒有符合條件的買家")}</div>`;
 }
 function rpShowReceipts(id){
  const o=val(id,"orders");if(!o)return;const items=rpBuyer(o),rows=rpPaymentRows(items);
@@ -198,22 +198,23 @@ function rpEditPayment(id,orderId=""){
  const initial=reps.find(o=>orderBuyerKey(o)===orderBuyerKey(origin))||origin;
  const ps=data.payments.filter(x=>x.id!==p.id);
  const itemsOf=buyer=>id?paymentOrderIds(p).map(x=>val(x,"orders")).filter(Boolean):rpBuyer(buyer);
- const stage=id?paymentStage(p):rpGap(itemsOf(initial),"商品金額",ps)<=0&&itemsOf(initial).some(o=>o.secondReady)?"二補":"商品金額";
+ const stage=id?paymentStage(p):"商品金額";
  const methods=rpMethods.map(v=>[v,v==="無卡匯款"?"無卡匯款（尾款併二補）":v]);
  showModal(id?"編輯整筆收款／退款":"新增整筆收款／退款",
   (id?`<div class="notice">${esc(initial.nick)} · ${esc(groupName(initial))}</div>`:select("buyer","買家／團務",initial.id,reps.map(o=>[o.id,o.nick+"｜"+groupName(o)+(reps.filter(x=>x.groupId===o.groupId&&norm(x.nick)===norm(o.nick)).length>1?"（"+(o.sourceRow?"表單列 "+o.sourceRow:"同名 "+(reps.indexOf(o)+1))+"）":"")])))+
-  columns(select("stage","款項類型",stage,["商品金額","二補"]),select("kind","紀錄類型",p.kind||"收款",["收款","退款"]))+
+  columns(select("stage","款項類型",stage,p.sfId?["二補"]:["商品金額","二補"]),select("kind","紀錄類型",p.kind||"收款",p.sfId?[p.kind||"收款"]:["收款","退款"]))+
   `<div id="rpBalance" class="notice"></div>`+
   columns(field("amount","實際收款總額（NT$）",p.amount??Math.max(0,rpGap(itemsOf(initial),stage,ps)),"number",{min:1,step:1,required:true}),field("date","入帳／退款日期",p.date||today(),"date",{required:true}))+
-  columns(select("method","付款方式",p.method||"銀行匯款",methods),field("last5","末五碼／交易識別",p.last5||""))+area("note","對帳備註",p.note||""),
+  columns(select("method","付款方式",p.method||"銀行匯款",p.sfId?["賣貨便貨到付款"]:methods),field("last5","末五碼／交易識別",p.last5||""))+area("note","對帳備註",p.note||""),
   async f=>{
    if(!rcSyncReady())throw Error("資料仍在同步");
    const buyer=id?initial:val(f.buyer,"orders");if(!buyer)throw Error("請選擇買家");
    const amount=rpAmount(f.amount);if(amount===null)throw Error("請輸入大於 0 的整數金額");
    if(id)rpGuardChange(p);
+   if(p.sfId&&(f.stage!=="二補"||f.method!=="賣貨便貨到付款"||f.kind!==p.kind))throw Error("賣貨便入帳紀錄只能修正實際金額及日期。");
    const freshPs=data.payments.filter(x=>x.id!==p.id);
    let items=itemsOf(buyer);
-   if(f.stage==="二補"&&f.kind==="收款")items=items.filter(o=>o.secondReady);
+   if(f.stage==="二補"&&f.kind==="收款"){items=items.filter(o=>o.secondReady);if(!id&&items.some(o=>o.sfId))throw Error("新版賣貨便二補請至出貨管理，對應寄件單登記實際入帳。");}
    if(!items.length)throw Error("此買家尚無可對帳的二補帳款");
    if(id&&p.scope!=="buyer"&&items.length!==1)throw Error("舊收款關聯異常");
    const plan=rpAllocate(items,f.stage,f.kind,amount,f.method,freshPs);

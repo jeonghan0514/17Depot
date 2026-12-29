@@ -137,16 +137,19 @@ function fiNewProduct(){const q=fiGuess(/商品.*數量|訂購數量|購買數�
 function fiLoadConfig(){try{const c=JSON.parse(localStorage.getItem(fiKey())||"null");return c&&Array.isArray(c.products)&&c.products.length?c:null}catch{return null}}
 function fiDefaultConfig(){
  const g=fiGroup(),currency=currencyOfCountry(countryOf(g));
- return {nick:fiGuess(/社群.*(暱稱|名稱|姓名)|社群暱稱|社群名稱|^暱稱$|^姓名$|真實姓名|^買家$|^購買人$/i,/line|LINE/),line:fiGuess(/LINE.*(暱稱|名稱|姓名|帳號)|^LINE$/i),date:fiGuess(/時間戳記|timestamp|填單日期|收單日期|填表時間|回覆時間/i),declared:fiGuess(/匯款金額|轉帳金額|付款金額|實際匯款/i),last5:fiGuess(/末五碼|後五碼|末5碼|後5碼|末五位/i),note:fiGuess(/備註|留言|其他說明/i),currency,rate:currency==="TWD"?"1":"",payer:"",products:[fiNewProduct()]};
+ return {nick:fiGuess(/社群.*(暱稱|名稱|姓名)|社群暱稱|社群名稱|^暱稱$|^姓名$|真實姓名|^買家$|^購買人$/i,/line|LINE/),line:fiGuess(/LINE.*(暱稱|名稱|姓名|帳號)|^LINE$/i),date:fiGuess(/時間戳記|timestamp|填單日期|收單日期|填表時間|回覆時間/i),declared:fiGuess(/匯款金額|轉帳金額|付款金額|實際匯款/i),last5:fiGuess(/末五碼|後五碼|末5碼|後5碼|末五位/i),transferDate:fiGuess(/(?:匯款|轉帳|付款).*(?:日期|時間)/i),transferBank:fiGuess(/(?:匯款|轉帳|付款).*銀行|銀行代碼|^銀行$/i),transferName:fiGuess(/(?:匯款|轉帳|付款).*(?:人|姓名|戶名)|帳戶姓名|^戶名$/i,/金額|末五碼|日期|時間|方式|銀行/),note:fiGuess(/備註|留言|其他說明/i),currency,rate:currency==="TWD"?"1":"",payer:"",products:[fiNewProduct()]};
 }
 function fiRenderMap(){
  const el=fiEl("fiMap");if(!el)return;
- let conf=fiLoadConfig()||fiDefaultConfig();fi.products=conf.products.map(p=>({...p}));
+ let conf={...fiDefaultConfig(),...(fiLoadConfig()||{})};fi.products=conf.products.map(p=>({...p}));
  el.innerHTML=`<div class="field-section">2. 配對回覆欄位 <span class="badge">${fi.rows.length} 列</span></div>
  <div class="notice">選擇表單中的實際欄位。相同表單格式與團務會記住配對方式；下次可直接沿用。每一個商品設定會把一筆回覆拆成該品項的一筆訂單。</div>
  <div class="form-row">${fiSelectCol("fiNick","社群暱稱（必填）",conf.nick,"請選擇")}${fiSelectCol("fiLine","LINE 名稱（選填）",conf.line,"不匯入")}</div>
- <div class="form-row">${fiSelectCol("fiDate","回覆時間／收單日期",conf.date,"使用今日")}${fiSelectCol("fiLast5","匯款末五碼（只寫入備註）",conf.last5,"不匯入")}</div>
- <div class="form-row">${fiSelectCol("fiDeclared","客人填寫的付款金額（只寫入備註）",conf.declared,"不匯入")}${fiSelectCol("fiNote","其他備註",conf.note,"不匯入")}</div>
+ <div class="form-row">${fiSelectCol("fiDate","回覆時間／收單日期",conf.date,"使用今日")}${fiSelectCol("fiLast5","匯款末五碼（對帳用）",conf.last5,"不匯入")}</div>
+ <div class="form-row">${fiSelectCol("fiDeclared","客人填寫的付款金額（對帳用）",conf.declared,"不匯入")}${fiSelectCol("fiNote","其他備註",conf.note,"不匯入")}</div>
+ <div class="form-row">${fiSelectCol("fiTransferDate","實際匯款日期／時間",conf.transferDate,"不匯入")}${fiSelectCol("fiTransferBank","匯款銀行／銀行代碼",conf.transferBank,"不匯入")}</div>
+ <div class="form-row">${fiSelectCol("fiTransferName","匯款人／戶名",conf.transferName,"不匯入")}</div>
+ <p class="subdued">填單匯款資訊將帶入收款對帳；匯入時不會認列實收，確認銀行入帳後再勾選。</p>
  <div class="form-row"><div class="form-group"><label for="fiCurrency">採購幣別</label><select id="fiCurrency">${currencies.map(([v,l])=>fiOption(v,l,conf.currency)).join("")}</select></div><div class="form-group"><label for="fiRate">採購匯率（1 外幣 = NT$）</label><input id="fiRate" type="number" min="0" step="0.000001" value="${esc(conf.rate)}" placeholder="選填；採購後可修改"></div></div>
  <div class="form-group"><label for="fiPayer">預設代墊人（選填）</label><input id="fiPayer" type="text" value="${esc(conf.payer||"")}" placeholder="可留空"></div>
  <div class="field-section">3. 設定各商品與數量、售價</div>
@@ -182,7 +185,7 @@ function fiRenderProducts(){
  root.querySelectorAll("[data-fi-remove]").forEach(b=>b.onclick=()=>{fi.products=fiReadProducts();if(fi.products.length>1)fi.products.splice(Number(b.dataset.fiRemove),1);fiRenderProducts();fiInvalidate()});
 }
 function fiReadProducts(){return fi.products.map((_,i)=>({title:fiText(fiEl("fiTitle"+i)?.value),titleCol:fiEl("fiTitleCol"+i)?.value??"",qtyCol:fiEl("fiQty"+i)?.value??"",priceMode:fiEl("fiPriceMode"+i)?.value||"fixed",price:fiEl("fiPrice"+i)?.value??"",priceCol:fiEl("fiPriceCol"+i)?.value??"",cost:fiEl("fiCost"+i)?.value??""}))}
-function fiReadConfig(){let v=id=>fiEl(id)?.value??"";return {nick:v("fiNick"),line:v("fiLine"),date:v("fiDate"),declared:v("fiDeclared"),last5:v("fiLast5"),note:v("fiNote"),currency:v("fiCurrency"),rate:v("fiRate"),payer:fiText(v("fiPayer")),products:fiReadProducts()}}
+function fiReadConfig(){let v=id=>fiEl(id)?.value??"";return {nick:v("fiNick"),line:v("fiLine"),date:v("fiDate"),declared:v("fiDeclared"),last5:v("fiLast5"),transferDate:v("fiTransferDate"),transferBank:v("fiTransferBank"),transferName:v("fiTransferName"),note:v("fiNote"),currency:v("fiCurrency"),rate:v("fiRate"),payer:fiText(v("fiPayer")),products:fiReadProducts()}}
 const fiCell=(row,index)=>index===""||index==null?"":fiText(row.cells[Number(index)]);
 function fiNoPurchase(v){return /^(?:0|無|不購買|不購入|不需要|不訂購|不跟團|否|未選購|未購買|no|none|n\/a|—|-|不購|不買|不選購|不需要購買)$/i.test(fiText(v))||fiText(v)===""}
 function fiQtyValue(text){
@@ -244,8 +247,9 @@ async function fiBuildOrders(config){
     const source=fi.source?.type==="google"?["google",fi.source.id,fi.source.sheetId]:["paste",fiHash(JSON.stringify(fi.headers))];
     // Timestamp plus buyer identifies an appended form response; row number is used only if no timestamp.
     const responseId=stamp?stamp+"|"+norm(nick)+"|"+norm(line):"row:"+row.n+"|"+norm(nick)+"|"+fiHash(JSON.stringify(row.cells));
+    const responseKey=await fiDigest(JSON.stringify([g.id,...source,responseId]));
     const key=await fiDigest(JSON.stringify([g.id,...source,responseId,p.qtyCol,p.titleCol,p.titleCol===""&&p.qtyCol===""?p.title:""]));
-    const o={groupId:g.id,nick,lineName:line,title,qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待一補對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n,sourceProductOrder:i};
+    const o={groupId:g.id,nick,lineName:line,title,qty,actualQty:"",firstPrice:unit,firstOther:extra,currency:config.currency,krwUnit:p.cost===""?"":fiAmount(p.cost,"採購單價"),rate:config.currency==="TWD"?1:config.rate||"",costTwd:"",payer:config.payer,date,status:"待一補對帳",weight:"",shipMode:"一般商品／拆箱",batchId:"",extra2:0,packFee:0,domFee:0,domCost:0,secondReady:false,shipMethod:"",shipDate:"",trackingNo:"",note:notes.join("\n"),sourceImportKey:key,sourceType:"form-response",sourceRow:row.n,sourceProductOrder:i,sourceResponseKey:responseKey,formPayment:{amountRaw:declared,last5,stamp,transferDate:fiCell(row,config.transferDate),bank:fiCell(row,config.transferBank),payerName:fiCell(row,config.transferName)}};
     if(existingSource.has(key)||seen.has(key))rowOrders.push({skip:true,n:row.n,o,reason:"這筆表單品項已匯入／同批重複"});
     else if(manual.has(fiManualKey(o)))rowOrders.push({skip:true,n:row.n,o,reason:"疑似已有相同手動或 CSV 訂單"});
     else rowOrders.push({skip:false,n:row.n,o});

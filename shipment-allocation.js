@@ -126,7 +126,7 @@ function bsPage(){
   ${sfBatchBuyerTable(b,os,a)}
   ${b.note?`<p class="muted">${esc(b.note)}</p>`:""}<div class="item-actions">
   ${b.status==="已確認"?btn("解除確認","unlock",b.id):btn("加入／管理訂單","manage-batch",b.id,"primary")+btn("編輯總重／運費","batch",b.id)+(bsBulk(b)?"":btn("改用整箱分攤","batch-bulk",b.id))}
-  ${btn("查看分配訂單","view-batch",b.id)}${b.status==="已確認"?btn("查看賣貨便清單","sf-view-batch",b.id):""}
+  ${data.orders.some(o=>o.batchId===b.id&&!prIs(o))||!data.orders.some(o=>o.batchId===b.id)?btn("查看分配訂單","view-batch",b.id):""}${data.orders.some(o=>o.batchId===b.id&&prIs(o))?btn("查看代收包裹","pr-view-batch",b.id):""}${b.status==="已確認"?btn("查看賣貨便清單","sf-view-batch",b.id):""}
   ${b.status==="已確認"?(pending?btn("整批產生賣貨便單","batch-open-second",b.id,"primary"):`<span class="badge good">已產生二補</span>`):btn("確認分攤","lock",b.id,"primary")}
   ${btn("刪除","del-batches",b.id)}</div></article>`;
  }).join("")||empty("尚未建立運回批次")}</div>`;

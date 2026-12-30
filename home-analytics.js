@@ -47,7 +47,7 @@ function haStats(prefix=""){
  const shipRows=data.orders.filter(o=>sfShipped(normalizeOrderStatus(o.status))&&haIn(o.shipDate,prefix));
  return {
   ...haProfit(orders,expenses),
-  orders:orders.length,qty:sum(orders,orderQty),groups:new Set(orders.map(o=>o.groupId).filter(Boolean)).size,
+  orders:orders.length,qty:sum(orders,orderQty),groups:new Set(orders.filter(o=>!prIs(o)).map(o=>o.groupId).filter(Boolean)).size,receivingCount:orders.filter(prIs).length,
   receipts:sum(data.payments.filter(p=>haMerchPayment(p)&&haIn(p.date,prefix)),p=>num(p.amount)*(p.kind==="退款"?-1:1)),
   secondary:sum(orders,o=>second(o)),shipped:new Set(shipRows.map(o=>o.sfId||o.id)).size
  };
@@ -113,7 +113,7 @@ function haPage(){
  '<div class="metrics ha-metrics">'+
  metric("商品款實收",money(t.receipts),"依實際收款日期，扣除退款")+
  metric("已開帳二補",money(t.secondary),"含代收費、運回費及另下包材；非實收")+
- metric("有效訂單品項",t.orders.toLocaleString("zh-TW")+" 筆",t.qty.toLocaleString("zh-TW")+" 件・"+t.groups+" 個團務")+
+ metric("有效訂單品項",t.orders.toLocaleString("zh-TW")+" 筆",t.qty.toLocaleString("zh-TW")+" 件・"+t.groups+" 個代購團務・"+t.receivingCount+" 個代收包裹")+
  '</div>'+placeholder+
  ((u.orders||u.payments||u.expenses)?'<div class="notice ha-empty">未納入期間統計：'+u.orders+' 筆訂單、'+u.payments+' 筆商品款收款／退款、'+u.expenses+' 筆營運／包材支出缺少正確日期。</div>':"")+
  '<p class="ha-basis">收入、採購成本及已開帳代收／包材依原收單月份歸屬；包材採購及營運支出依登記日期，代墊結清不是支出。商品款實收依收款日期，寄件張數依實際寄件日期。利潤不包含運費代收代付；已開帳二補含代收及包材，不能再加進利潤。未扣除未登記的費用，並非實際平台撥款。</p>'+

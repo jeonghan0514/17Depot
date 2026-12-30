@@ -12,7 +12,8 @@ const otStageOpen=os=>os.some(o=>o.secondReady);
 const otDate=o=>o.date||"";
 function showBuyerLines(id){
  const o=val(id,"orders");if(!o)return;
- const items=data.orders.filter(x=>orderBuyerKey(x)===orderBuyerKey(o));
+ if(prIs(o))return prEdit(id);
+ const items=poOrders().filter(x=>orderBuyerKey(x)===orderBuyerKey(o));
  showModal(o.nick+"｜商品明細",`<p class="muted">${esc(groupName(o))} · ${items.length} 筆品項</p><div class="button-row" style="margin-top:8px">${btn("登記買家總額收款","buyer-payment",o.id,"primary")}</div><div class="stack-list" style="margin-top:12px">${items.map(x=>`<article class="item-card"><strong>${esc(x.title)} × ${orderQty(x)}</strong><div class="item-meta"><span>商品金額 ${money(first(x))}</span><span>${esc(orderStatusLabel(x))}</span><span>${esc(boReleaseLabel(x))}</span></div><div class="button-row">${btn("編輯","buyer-edit",x.id)}${btn("刪除","buyer-delete",x.id)}</div></article>`).join("")}</div>`,()=>{});
  $("#saveModal").hidden=true;
 }

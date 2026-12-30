@@ -188,3 +188,147 @@ function showSaleRoundManager(groupId){
  };
  $("#boSaleFilter").onchange=draw;$("#boSaleSearch").oninput=draw;$("#boSaleAll").onclick=()=>{for(const o of list)selected.add(o.id);draw()};$("#boSaleNone").onclick=()=>{for(const o of list)selected.delete(o.id);draw()};draw();
 }
+
+// Group purchase cost: calculate once, allocate exact whole TWD totals to the
+// current fulfilled order lines, without touching sales, receipts or shipping.
+const gcScope=(groupId,round="")=>poOrders().filter(o=>o.groupId===groupId&&orderQty(o)>0&&boRoundMatch(o,round));
+const gcGroupKey=o=>JSON.stringify([String(o.title||"").trim(),boRound(o)]);
+function gcProducts(os){
+ const m=new Map();
+ for(const o of os){const k=gcGroupKey(o);if(!m.has(k))m.set(k,{key:k,title:o.title||"未命名商品",round:boRound(o),rows:[]});m.get(k).rows.push(o)}
+ return [...m.values()].sort((a,b)=>a.title.localeCompare(b.title,"zh-Hant")||a.round.localeCompare(b.round,"zh-Hant"));
+}
+function gcSummary(os){
+ const active=os.filter(o=>orderQty(o)>0),known=active.filter(haCostKnown);
+ return {cost:sum(known,purchaseCost),missing:active.length-known.length,qty:sum(active,orderQty),count:active.length,sales:sum(active,first)};
+}
+function gcMoneyLabel(os){
+ const s=gcSummary(os);
+ return s.count?money(s.cost)+(s.missing?"（尚缺 "+s.missing+" 筆）":"（已登記）"):"尚無訂單";
+}
+function gcNonnegative(value,label){
+ if(value===""||value===null||value===undefined||!Number.isFinite(Number(value))||Number(value)<0)throw Error("請輸入有效的"+label);
+ return Number(value);
+}
+function gcRate(currency,raw){
+ if(!validCurrency(currency))throw Error("請選擇採購幣別");
+ const r=currency==="TWD"?1:gcNonnegative(raw,"採購匯率");
+ if(!(r>0))throw Error("採購匯率必須大於 0");
+ return r;
+}
+function gcAllocate(os,total,basis="value"){
+ if(!os.length)throw Error("目前沒有可登記成本的訂單");
+ if(!Number.isSafeInteger(total)||total<0||total>1e12)throw Error("採購成本須為合理的非負整元金額");
+ if(os.some(o=>!Number.isSafeInteger(orderQty(o))||orderQty(o)<=0))throw Error("訂單有效數量有誤，請先核對");
+ const weights=os.map(o=>basis==="qty"?orderQty(o):Math.max(0,num(o.firstPrice)*orderQty(o)));
+ if(!weights.some(w=>w>0))weights.splice(0,weights.length,...os.map(orderQty));
+ const denom=sum(weights,w=>w);
+ if(!Number.isFinite(denom)||denom<=0)throw Error("商品分攤基礎不正確");
+ const items=os.map((o,i)=>{const raw=total*weights[i]/denom,n=Math.floor(raw);return {id:o.id,n,frac:raw-n}});
+ let left=total-sum(items,i=>i.n);
+ if(left<0||left>items.length)throw Error("分攤精度異常，請核對成本金額");
+ items.sort((a,b)=>b.frac-a.frac||String(a.id).localeCompare(String(b.id)));
+ for(let i=0;i<left;i++)items[i].n++;
+ return new Map(items.map(i=>[i.id,i.n]));
+}
+function gcPlan(os,config){
+ if(!os.length)throw Error("目前沒有可登記成本的訂單");
+ const currency=config.currency,rate=gcRate(currency,config.rate),patches=new Map();
+ const payer=String(config.payer||"").trim();
+ const set=(o,amount,extra={})=>patches.set(o.id,{costTwd:amount,...extra,...(payer?{payer}:{})});
+ if(config.method==="total"){
+  const raw=gcNonnegative(config.total,"團務總成本"),total=Math.round(raw*rate);
+  const a=gcAllocate(os,total,config.basis==="qty"?"qty":"value");
+  for(const o of os)set(o,a.get(o.id));
+ }else if(config.method==="unit"){
+  for(const p of gcProducts(os)){
+   const raw=config.units.get(p.key);
+   if(raw===undefined||raw==="")continue;
+   const unit=gcNonnegative(raw,p.title+"採購單價"),total=Math.round(unit*rate*sum(p.rows,orderQty)),a=gcAllocate(p.rows,total,"qty");
+   for(const o of p.rows)set(o,a.get(o.id),{currency,krwUnit:unit,rate});
+  }
+ }else throw Error("請選擇登記方式");
+ if(!patches.size)throw Error("至少輸入一個品項的採購單價");
+ const changes=os.filter(o=>patches.has(o.id)).map(o=>({old:o,patch:patches.get(o.id)}));
+ const next=os.map(o=>({...o,...patches.get(o.id)}));
+ return {changes,next,total:sum(changes,c=>c.patch.costTwd),summary:gcSummary(next),overwritten:changes.filter(c=>haCostKnown(c.old)).length};
+}
+function gcFingerprint(o){
+ return JSON.stringify([o.id,o.groupId,prIs(o),gcGroupKey(o),o.status,orderQty(o),o.qty,o.actualQty,o.firstPrice,o.firstOther,o.costTwd,o.currency,o.krwUnit,o.rate,o.payer,o.updatedAt||""]);
+}
+function gcCheck(old,latest){
+ if(!latest||gcFingerprint(old)!==gcFingerprint(latest))throw Error("訂單數量、成本或其他資料已變更，請重新開啟團務成本核對。");
+}
+async function gcCommit(groupId,round,snapshot,plan){
+ if(!rcSyncReady())throw Error("資料同步中，請稍後再試");
+ const current=gcScope(groupId,round);
+ if(current.length!==snapshot.length)throw Error("團務有效訂單已變更，請重新開啟清單");
+ for(const o of snapshot)gcCheck(o,current.find(x=>x.id===o.id));
+ if(!plan.changes.length)return;
+ if(plan.changes.length>450||snapshot.length>450)throw Error("一次最多登記 450 筆明細，請依販售批次或先分組後再登記。");
+ const now=new Date().toISOString();
+ if(mode==="demo"){
+  const m=new Map(plan.changes.map(c=>[c.old.id,c.patch]));
+  data.orders=data.orders.map(o=>m.has(o.id)?{...o,...m.get(o.id),updatedAt:now}:o);
+  commitLocal();render();return;
+ }
+ if(mode!=="cloud"||!user)throw Error("尚未登入");
+ // Keep the selected cost allocation atomic, including validation of unchanged
+ // rows in the current round, so a partial save cannot misstate the total.
+ await api.runTransaction(db,async tx=>{
+  const refs=snapshot.map(o=>api.doc(db,"depot_orders",o.id));
+  const snaps=await Promise.all(refs.map(ref=>tx.get(ref)));
+  const byId=new Map(snapshot.map((o,i)=>[o.id,refs[i]]));
+  for(let i=0;i<snapshot.length;i++){
+   const latest=snaps[i].exists()?normalizeOrder({...snaps[i].data(),id:snapshot[i].id}):null;
+   gcCheck(snapshot[i],latest);
+  }
+  for(const c of plan.changes)tx.update(byId.get(c.old.id),{...c.patch,updatedAt:now});
+ });
+}
+function gcEdit(groupId){
+ const g=val(groupId,"groups");
+ if(!g||g.receivingGroup)throw Error("請選擇一般代購團務");
+ if(!rcSyncReady())throw Error("資料同步中，請稍後再試");
+ const all=gcScope(groupId).map(o=>({...o}));
+ if(!all.length)throw Error("此團務尚無有效訂單，請先新增或匯入訂單");
+ let rows=all,products=[],lastRound=null;
+ const inputs=()=>({
+  method:$("#gcMode").value,currency:$("#gcCurrency").value,rate:$("#gcRate").value,
+  total:$("#gcTotal").value,basis:$("#gcBasis").value,payer:$("#f_payer").value,
+  units:new Map(products.map((p,i)=>[p.key,$("#gcUnit"+i)?.value??""]))
+ });
+ showModal("團務採購成本｜"+g.name,
+  '<div class="notice">整團實際支付的商品成本（可含刷卡手續費）只需輸入一次。系統分攤至目前有效訂單並保持台幣加總一致，不會改動商品售價、收款、運回或出貨。未填成功購入數量時採原訂數量；缺貨／取消不列入。</div>'+
+  columns(boSelect("gcRound","販售批次",[["","全團"],...boRoundOptions(all)]),boSelect("gcMode","登記方式",[["total","整團／所選批次總成本"],["unit","依各品項採購單價"]],"total"))+
+  columns(boSelect("gcCurrency","成本幣別",currencies,"TWD"),'<div class="form-group"><label for="gcRate">匯率（NT$／單位外幣）</label><input id="gcRate" type="number" min="0" step="any" value="1" readonly></div>')+
+  '<div id="gcTotalFields">'+columns('<div class="form-group"><label for="gcTotal">實際支付總成本</label><input id="gcTotal" type="number" min="0" step="any" placeholder="例如：12000"></div>',boSelect("gcBasis","成本分攤方式",[["value","依商品售價比例（預設）"],["qty","依購入數量平均"]],"value"))+'</div>'+
+  payerField("")+'<p class="small-print">代墊人留空則保留原紀錄；有不同代墊人時請分批設定。依品項登記時可留空不修改既有成本。</p>'+
+  '<div id="gcCurrent" class="notice"></div><div id="gcProducts"></div><div id="gcPreview" class="notice" aria-live="polite"></div><p class="small-print">成本會寫入每筆訂單，之後若新增訂單、改購入數量或取消，請重新核對受影響的團務成本；其他未選批次不受影響。</p>',
+  async()=>{
+   const round=$("#gcRound").value,plan=gcPlan(rows,inputs());
+   const msg="確認登記 "+plan.changes.length+" 筆訂單的採購成本，共 "+money(plan.total)+"？"+(plan.overwritten?"其中 "+plan.overwritten+" 筆已有成本，會以本次分攤覆蓋。":"")+(plan.summary.missing?"所選範圍仍有 "+plan.summary.missing+" 筆未設定成本。":"");
+   if(!confirm(msg))throw Error("已取消");
+   await gcCommit(groupId,round,rows,plan);toast("已登記團務成本 "+money(plan.total));
+  }
+ );
+ $("#saveModal").textContent="儲存團務成本";
+ function preview(){
+  try{const plan=gcPlan(rows,inputs());$("#gcPreview").innerHTML="本次登記 <strong>"+money(plan.total)+"</strong>｜"+plan.changes.length+" 筆<br>所選範圍登記後成本 "+money(plan.summary.cost)+(plan.summary.missing?"（尚缺 "+plan.summary.missing+" 筆）":"<br>商品毛利 "+money(plan.summary.sales-plan.summary.cost))+(plan.overwritten?"<br>將覆蓋 "+plan.overwritten+" 筆已有成本。":"");}
+  catch(e){$("#gcPreview").textContent=e.message}
+ }
+ function draw(){
+  const round=$("#gcRound").value,unit=$("#gcMode").value==="unit";
+  rows=all.filter(o=>boRoundMatch(o,round));products=gcProducts(rows);
+  const t=gcSummary(rows);
+  if(round!==lastRound){$("#gcTotal").value="";lastRound=round;}
+  $("#gcTotalFields").hidden=unit;
+  $("#gcCurrent").innerHTML="<strong>"+t.qty+" 件｜"+t.count+" 筆有效訂單</strong>　商品收入 "+money(t.sales)+"<br>目前成本 "+money(t.cost)+(t.missing?"（尚缺 "+t.missing+" 筆）":"");
+  $("#gcProducts").innerHTML=rows.length?'<div class="ot-scroll bo-table-wrap"><table class="ot-table"><thead><tr><th>商品</th><th>販售批次</th><th>購入數量</th><th>目前成本</th>'+(unit?'<th>採購單價（<span id="gcUnitCurrency">'+esc($("#gcCurrency").value)+'</span>）</th>':'')+'</tr></thead><tbody>'+products.map((p,i)=>'<tr><th scope="row">'+esc(p.title)+'</th><td>'+esc(p.round||"未設定")+'</td><td>'+sum(p.rows,orderQty)+'</td><td>'+esc(gcMoneyLabel(p.rows))+'</td>'+(unit?'<td><input type="number" min="0" step="any" id="gcUnit'+i+'" aria-label="'+esc(p.title+" "+p.round+" 採購單價")+'" placeholder="留空不改" style="min-width:110px;width:110px"></td>':'')+'</tr>').join("")+'</tbody></table></div>':empty("所選販售批次沒有有效訂單");
+  $("#gcProducts").querySelectorAll("input").forEach(el=>el.oninput=preview);preview();
+ }
+ $("#gcRound").onchange=draw;$("#gcMode").onchange=draw;
+ $("#gcCurrency").onchange=()=>{const c=$("#gcCurrency").value;$("#gcRate").readOnly=c==="TWD";$("#gcRate").value=c==="TWD"?"1":"";const label=$("#gcUnitCurrency");if(label)label.textContent=c;preview()};
+ for(const id of ["gcRate","gcTotal","gcBasis","f_payer"])$("#"+id).oninput=preview;
+ draw();
+}

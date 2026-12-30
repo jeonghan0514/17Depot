@@ -72,11 +72,11 @@ async function sfBulkPrepare(kind){
 }
 function sfBulkStatus(){
  const rows=sfSelected("export");if(!rows.length)throw Error("請先勾選出貨單");
- showModal("批量更新出貨狀態",'<div class="notice">已勾選 '+rows.length+' 張出貨單。無須填賣貨便連結或訂單編號；只會更新出貨進度，不會登記收款。</div>'+select("status","出貨狀態","已寄件",sfStageOptions())+field("shipDate","實際寄件日（選填）","","date",{help:"未填則保留原寄件日；新出貨單使用今天。"}),async f=>{
+ showModal("批量更新出貨狀態",'<div class="notice">已勾選 '+rows.length+' 張出貨單。無須填賣貨便連結或訂單編號；只會更新出貨進度。</div>'+select("status","出貨狀態","已寄件",sfStageOptions())+field("shipDate","實際寄件日（選填）","","date",{help:"未填則保留原寄件日；新出貨單使用今天。"}),async f=>{
   const fresh=sfSelected("export"),expected=new Map(rows.map(r=>[r[0].sfId,r]));
   if(fresh.length!==rows.length||fresh.some(r=>!expected.has(r[0].sfId)||r.length!==expected.get(r[0].sfId).length))throw Error("勾選的出貨單已變更，請重新確認");
   for(const r of fresh)for(const old of expected.get(r[0].sfId))sfCheckSnapshot(old,val(old.id,"orders"));
-  if(fresh.some(r=>sfNeedsReopen(r,f.status))&&!confirm("部分出貨單已有寄件或入帳紀錄，確定改回未出貨？原入帳紀錄保留。"))throw Error("已取消");
+  if(fresh.some(r=>sfNeedsReopen(r,f.status))&&!confirm("部分出貨單已有寄件或歷史收款紀錄，確定改回未出貨？原紀錄保留。"))throw Error("已取消");
   const plans=fresh.map(r=>sfStatusChanges(r,f.status,f.shipDate));
   if(plans.some(r=>r.length>350))throw Error("單一出貨單超過350筆商品明細");
   let chunk=[],done=0;

@@ -20,7 +20,7 @@ function sfCanPrepare(o,legacy=false){
 }
 const sfBase=o=>Math.round(freight(o,true)+num(o.extra2)+carried(o));
 const sfPreview=rows=>sum(rows,sfBase)+sfFee;
-const sfTotals=rows=>({freight:sum(rows,o=>o.sfFreight??freight(o,true)),tail:sum(rows,o=>o.sfTail??carried(o)),extra:sum(rows,o=>o.sfExtra??o.extra2),pack:sum(rows,o=>o.packFee),amount:sum(rows,o=>second(o)),paid:sum(rows,o=>paid(o,"二補"))});
+const sfTotals=rows=>({freight:sum(rows,o=>o.sfFreight??freight(o,true)),tail:sum(rows,o=>o.sfTail??carried(o)),extra:sum(rows,o=>o.sfExtra??o.extra2),pack:sum(rows,o=>o.packFee),amount:sum(rows,o=>second(o))});
 const sfProductAmount=rows=>{const t=sfTotals(rows);return t.amount-t.pack};
 const sfState=rows=>normalizeOrderStatus(rows[0]?.status)||sfStages[0];
 const sfSummary=rows=>rows.map(o=>o.title+" × "+orderQty(o)).join("、");
@@ -58,7 +58,7 @@ async function sfPrepare(groups,legacy=false){
  if(!groups.length){toast("沒有可建立的賣貨便出貨單");return}
  if(groups.some(rows=>rows.length>350))throw Error("單一寄件單超過 350 筆商品，請先拆分");
  if(groups.some(rows=>rows.some(o=>!sfCanPrepare(o,legacy))))throw Error("部分訂單已有收款或寄件紀錄，請先核對");
- if(!confirm("確認"+(legacy?"轉換舊版二補為":"建立")+" "+groups.length+" 張賣貨便出貨單？每張包材 NT$20 由買家另下，賣場商品金額合計 "+money(sum(groups,r=>sfPreview(r)-sfFee))+"；含包材二補總額 "+money(sum(groups,sfPreview))+"（國內運費由平台另收）。"+(legacy?"舊版二補會依新規則重算，請確認尚未通知買家或已告知金額變更。":"")+"不會自動建立外部賣場或登記入帳。"))return;
+ if(!confirm("確認"+(legacy?"轉換舊版二補為":"建立")+" "+groups.length+" 張賣貨便出貨單？每張包材 NT$20 由買家另下，賣場商品金額合計 "+money(sum(groups,r=>sfPreview(r)-sfFee))+"；含包材二補總額 "+money(sum(groups,sfPreview))+"（國內運費由平台另收）。"+(legacy?"舊版二補會依新規則重算，請確認尚未通知買家或已告知金額變更。":"")+"不會自動建立外部賣場。"))return;
  let chunk=[],done=0,preparedIds=[];
  const flush=async()=>{if(chunk.length){await sfWrite(chunk,true);done+=chunk.length;chunk=[]}};
  try{
@@ -97,9 +97,9 @@ function sfEditParcel(id){
  const o=rows[0],stage=sfState(rows);
  showModal("更新出貨狀態",sfParcelBody(rows)+
  select("status","出貨狀態",stage,sfStageOptions())+field("shipDate","實際寄件日（選填）",o.shipDate||"","date",{help:"選擇出貨完畢時，未填日期會自動帶入今天。"})+
- '<p class="small-print">可直接選擇出貨完畢，不需要賣貨便連結、寄件單號或預先入帳。</p>',async f=>{
+ '<p class="small-print">可直接選擇出貨完畢，不需要賣貨便連結或寄件單號。</p>',async f=>{
   const changes=sfStatusChanges(rows,f.status,f.shipDate);
-  if(sfNeedsReopen(rows,f.status)&&!confirm("此出貨單已有出貨或入帳紀錄，確定改回未出貨？已入帳款項不會刪除。"))throw Error("已取消");
+  if(sfNeedsReopen(rows,f.status)&&!confirm("此出貨單已有出貨或歷史收款紀錄，確定改回未出貨？原紀錄保留。"))throw Error("已取消");
   await sfWrite(changes);toast("出貨狀態已更新為 "+sfStageLabel(f.status));
  });
 }
@@ -108,7 +108,7 @@ async function sfAdvance(id){
  const st=sfState(rows);
  if(!sfStages.includes(st)||st==="已取貨／完成")return;
  const next=st==="已寄件"?"已取貨／完成":"已寄件";
- if(!confirm("確認「"+rows[0].nick+"」"+sfStageLabel(next)+"？此操作不會登記款項入帳。"))return;
+ if(!confirm("確認「"+rows[0].nick+"」"+sfStageLabel(next)+"？"))return;
  await sfWrite(sfStatusChanges(rows,next));toast("已更新為 "+sfStageLabel(next));
 }
 async function sfCancel(id){
@@ -117,46 +117,25 @@ async function sfCancel(id){
  if(!confirm("撤回此出貨單？運回分攤不變，可重新建立賣貨便單。"))return;
  await sfWrite(rows.map(old=>({old,patch:{sfId:"",sfLink:"",secondReady:false,packFee:0,domFee:0,sfFreight:null,sfTail:null,sfExtra:null,sfCharge:null,status:"抵台待分貨"}})));toast("已撤回出貨單");
 }
-function sfRecordReceipt(id){
- const rows=sfParcel(id);if(!rows.length)throw Error("找不到寄件單");
- if(!rcSyncReady())throw Error("資料同步中");
- if(!sfShipped(sfState(rows)))throw Error("請先確認賣貨便已寄件；尚未出貨不需登記二補入帳");
- const t=sfTotals(rows),due=Math.max(0,t.amount-t.paid);if(!due){toast("此寄件單二補已入帳");return}
- showModal("登記賣貨便實際入帳",sfParcelBody(rows)+'<div class="notice">僅在款項已實際入帳時登記；下單或出貨不等於收款。已入帳 '+money(t.paid)+'，尚未入帳 '+money(due)+'。</div>'+
- columns(field("amount","本次實際入帳總額（NT$）",due,"number",{min:1,step:1,required:true}),field("date","入帳日期",today(),"date",{required:true}))+field("last5","平台撥款／交易識別（選填）","")+area("note","備註（選填）",""),async f=>{
-  if(!rcSyncReady())throw Error("資料同步中");
-  const fresh=sfParcel(id);if(fresh.length!==rows.length)throw Error("寄件單已有變更");
-  for(const o of rows)sfCheckSnapshot(o,val(o.id,"orders"));
-  const amount=rpAmount(f.amount);if(amount===null)throw Error("請輸入實際入帳整數金額");
-  const plan=rpAllocate(fresh,"二補","收款",amount,"賣貨便貨到付款");
-  if(plan.available<=0)throw Error("此寄件單已全額入帳");
-  if(amount!==plan.available&&!confirm("實際入帳與二補金額有差異，仍按實際收款登記？"))throw Error("已取消");
-  if(rpPayFor(fresh).some(p=>paymentStage(p)==="二補"&&p.kind==="收款"&&num(p.amount)===amount&&p.date===f.date&&p.last5===(f.last5||""))&&!confirm("已有相同金額／日期／識別碼的入帳紀錄，確定不是重複登記？"))throw Error("已取消");
-  const o=fresh[0];
-  await save("payments",{scope:"buyer",sfId:id,orderIds:fresh.map(x=>x.id),groupId:o.groupId,buyerNick:o.nick,buyerLine:o.lineName||"",stage:"二補",kind:"收款",amount,date:f.date,method:"賣貨便貨到付款",last5:f.last5||"",note:f.note||"",allocation:plan.allocation,carryAllocation:{},carryAmount:0});
-  toast("賣貨便款項已登記入帳");
- });
-}
 const sfCells=values=>values.map(v=>"<td>"+v+"</td>").join("");
 const sfHeader=values=>"<thead><tr>"+values.map((v,i)=>'<th'+(i===0?' class="ot-frozen ot-name"':'')+'>'+esc(v)+'</th>').join("")+"</tr></thead>";
 const sfTable=(header,body)=>'<div class="ot-scroll"><table class="ot-table">'+sfHeader(header)+"<tbody>"+body+"</tbody></table></div>";
 const sfName=o=>'<th class="ot-frozen ot-name" scope="row">'+esc(o.nick)+'</th>';
 function sfParcelRow(rows){
  const o=rows[0],t=sfTotals(rows),state=sfState(rows);
- const moneyState=t.paid===t.amount?"已入帳":t.paid>t.amount?"溢收／待核對":t.paid>0?"部分入帳":"待平台入帳";
  const next=!sfShipped(state)?"出貨完畢":state==="已寄件"?"標記已取貨":"";
- const actions='<div class="ot-actions">'+(next?btn(next,"sf-advance",o.sfId,"primary"):"")+btn("編輯狀態","sf-edit",o.sfId)+(t.paid<t.amount&&sfShipped(state)?btn("登記入帳","sf-receipt",o.sfId):"")+(state===sfStages[0]&&!rows.some(x=>x.sfLink||x.trackingNo||x.shipDate||sfHasReceipt(x))?btn("撤回","sf-cancel",o.sfId):"")+"</div>";
- return "<tr>"+sfBulkName("export",rows)+sfCells([esc(groupName(o)),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),otAmt(t.freight),otAmt(t.tail+t.extra),otAmt(t.pack),"<strong>"+otAmt(sfProductAmount(rows))+"</strong>",otAmt(t.amount),badge(sfStageLabel(state),sfShipped(state)?"good":state==="待寄件"?"warn":"neutral"),date(o.shipDate),badge(moneyState,t.paid===t.amount?"good":"neutral"),actions])+"</tr>";
+ const actions='<div class="ot-actions">'+(next?btn(next,"sf-advance",o.sfId,"primary"):"")+btn("編輯狀態","sf-edit",o.sfId)+(state===sfStages[0]&&!rows.some(x=>x.sfLink||x.trackingNo||x.shipDate||sfHasReceipt(x))?btn("撤回","sf-cancel",o.sfId):"")+"</div>";
+ return "<tr>"+sfBulkName("export",rows)+sfCells([esc(groupName(o)),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),otAmt(t.freight),otAmt(t.tail+t.extra),otAmt(t.pack),"<strong>"+otAmt(sfProductAmount(rows))+"</strong>",otAmt(t.amount),badge(sfStageLabel(state),sfShipped(state)?"good":state==="待寄件"?"warn":"neutral"),date(o.shipDate),actions])+"</tr>";
 }
 function sfPage(){
  const lists=sfVisibleLists();sfPruneSelections(lists);
  const {parcels,filtered,pending,legacy}=lists;
  const metrics=sfStages.map(s=>metric(sfStageLabel(s),String(parcels.filter(rows=>sfState(rows)===s).length)));
- const mainTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","運回費","尾款／其他","包材（另下）","賣場商品金額","二補合計（含包材）","出貨進度","寄件日","平台入帳","操作"],filtered.map(sfParcelRow).join(""));
+ const mainTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","運回費","尾款／其他","包材（另下）","賣場商品金額","二補合計（含包材）","出貨進度","寄件日","操作"],filtered.map(sfParcelRow).join(""));
  const pendingTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","賣場商品金額","包材（另下）","二補合計","操作"],pending.map(rows=>"<tr>"+sfBulkName("pending",rows)+sfCells([esc(groupName(rows[0])),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),money(sfPreview(rows)-sfFee),money(sfFee),money(sfPreview(rows)),btn("建立出貨單","sf-prepare",rows[0].id,"primary")])+"</tr>").join(""));
  const legacyTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","原二補","轉換後二補（含包材）","原進度","操作"],legacy.map(rows=>"<tr>"+sfBulkName("legacy",rows)+sfCells([esc(groupName(rows[0])),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),money(sum(rows,o=>second(o))),rows.every(o=>sfCanPrepare(o,true))?money(sfPreview(rows)):"—",otStatus(rows),rows.every(o=>sfCanPrepare(o,true))?btn("轉為賣貨便單","sf-convert",rows[0].id):rows.map(o=>btn("更新舊紀錄","ship",o.id)).join("")])+"</tr>").join(""));
  return head("賣貨便出貨管理","勾選買家下載批次上架表單，寄出後直接標記出貨完畢。",btn("匯出內部寄件清單 CSV","sf-export","","secondary"))+
- '<div class="metrics">'+metrics.join("")+'</div><div class="notice">每張寄件單固定包材 NT$20，由買家另下，賣場商品金額不含包材。同買家、同團務及運回批次的商品自動合計（原箱不拆各自寄件）。國內寄費由賣貨便另計；出貨不須填連結、單號或等待二補入帳。</div><div class="card filters">'+filterInput("sq","搜尋","社群暱稱／團務／商品")+filterSelect("ss","出貨狀態",sfStageOptions())+filterSelect("sg","團務",listGroups())+filterSelect("sb","運回批次",listBatches())+'</div>'+
+ '<div class="metrics">'+metrics.join("")+'</div><div class="notice">每張寄件單固定包材 NT$20，由買家另下，賣場商品金額不含包材。同買家、同團務及運回批次的商品自動合計（原箱不拆各自寄件）。國內寄費由賣貨便另計；出貨不須填連結或單號。</div><div class="card filters">'+filterInput("sq","搜尋","社群暱稱／團務／商品")+filterSelect("ss","出貨狀態",sfStageOptions())+filterSelect("sg","團務",listGroups())+filterSelect("sb","運回批次",listBatches())+'</div>'+
  '<section class="ot-card"><div class="ot-group-head"><h3>賣貨便寄件總表</h3><strong>'+filtered.length+' 張｜賣場商品金額 '+money(sum(filtered,sfProductAmount))+'</strong></div>'+(filtered.length?sfBulkToolbar("export",lists)+mainTable:empty("尚無符合條件的賣貨便寄件單"))+'</section>'+
  (pending.length?'<section class="ot-card" style="margin-top:16px"><div class="ot-group-head"><h3>已可建立賣貨便單</h3><small>亦可回運回批次整批產生</small></div>'+sfBulkToolbar("pending",lists)+pendingTable+'</section>':"")+
  (legacy.length?'<section class="ot-card" style="margin-top:16px"><div class="ot-group-head"><h3>舊版已開帳紀錄</h3><small>保留原帳款；未寄件且未收款的舊單可手動轉換</small></div>'+sfBulkToolbar("legacy",lists)+legacyTable+'</section>':"");
@@ -171,7 +150,7 @@ function sfBatchBuyerTable(b,os,a){
 }
 function sfExport(){
  const parcels=[...new Set(data.orders.map(o=>o.sfId).filter(Boolean))].map(sfParcel).filter(r=>r.length);
- const rows=[["社群暱稱","團務","運回批次","內容物","運回費","尾款併二補","其他費用","包材費（另下）","賣場商品金額","二補合計（含包材）","出貨狀態","寄件日期","實際入帳"]];
- for(const r of parcels){const o=r[0],t=sfTotals(r);rows.push([o.nick,groupName(o),sfBatchLabel(r),sfSummary(r),t.freight,t.tail,t.extra,t.pack,sfProductAmount(r),t.amount,sfStageLabel(sfState(r)),o.shipDate||"",t.paid])}
+ const rows=[["社群暱稱","團務","運回批次","內容物","運回費","尾款併二補","其他費用","包材費（另下）","賣場商品金額","二補合計（含包材）","出貨狀態","寄件日期"]];
+ for(const r of parcels){const o=r[0],t=sfTotals(r);rows.push([o.nick,groupName(o),sfBatchLabel(r),sfSummary(r),t.freight,t.tail,t.extra,t.pack,sfProductAmount(r),t.amount,sfStageLabel(sfState(r)),o.shipDate||""])}
  dl("17Depot_賣貨便寄件總表.csv","\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
 }

@@ -32,7 +32,7 @@ function sfCheck(kind,rows){
 function sfBulkName(kind,rows){return '<th class="ot-frozen ot-name" scope="row">'+sfCheck(kind,rows)+esc(rows[0].nick)+'</th>'}
 function sfAllChecked(kind,lists){const eligible=sfVisibleEligible(kind,lists);return eligible.length>0&&eligible.every(r=>sfSelection[kind].has(sfSelectionId(kind,r)))}
 const sfBulkAction={legacy:"sf-bulk-legacy",pending:"sf-bulk-pending",export:"sf-export-template"};
-function sfSelectionText(kind,rows){return "已勾選 "+rows.length+" 張｜二補合計 "+money(sum(rows,kind==="export"?r=>sfTotals(r).amount:sfPreview))}
+function sfSelectionText(kind,rows){return "已勾選 "+rows.length+" 張｜"+(kind==="export"?"賣場商品金額 "+money(sum(rows,sfProductAmount)):"二補合計（含包材） "+money(sum(rows,sfPreview)))}
 function sfBulkToolbar(kind,lists){
  const selected=sfSelected(kind,lists),available=sfVisibleEligible(kind,lists);
  if(!available.length)return "";

@@ -103,7 +103,7 @@ function bsProductTable(b,os=bsRows(b),a=bsActualAllocation(b)){
 function bsPage(){
  const bs=byNewest(data.batches).filter(b=>matches(filters.bq,b.name,b.note,b.tracking,countryOf(b))&&(!filters.bc||countryOf(b)===filters.bc));
  return head("運回／二補","輸入整批總重、運費與運回商品，自動分攤每件商品及各買家的運回費。",btn("＋ 新增運回","batch","","primary"))+
- `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，整批產生賣貨便寄件單，每張自動加 20 元包材。</div>
+ `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，整批產生賣貨便寄件單，每張記錄 20 元包材（另下），賣貨便商品價格不含包材。</div>
  <div class="card filters">${filterInput("bq","搜尋批次","批次名稱／物流單號")}${filterSelect("bc","運回地區",countries)}</div>
  <div class="stack-list">${bs.map(b=>{
   const os=bsRows(b),items=bsProducts(os,b),a=bsActualAllocation(b),issue=b.status==="已確認"?"":bsIssue(b,os);

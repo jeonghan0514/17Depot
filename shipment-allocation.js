@@ -109,7 +109,7 @@ function bsProductTable(b,os=bsRows(b),a=bsActualAllocation(b)){
 function bsPage(){
  const bs=byNewest(data.batches).filter(b=>matches(filters.bq,b.name,b.note,b.tracking,countryOf(b))&&(!filters.bc||countryOf(b)===filters.bc));
  return head("運回／二補","輸入整批總重、運費與運回商品，自動分攤每件商品及各買家的運回費。",btn("＋ 新增運回","batch","","primary"))+
- `<div class="notice">同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，整批產生賣貨便寄件單，需要包材的寄件單另收 20 元，賣貨便商品價格不含包材。</div>
+ `<div class="notice">團務成本已登記的賣家寄集運倉運費會自動列入買家二補，請勿在此重複登記。<br>同款商品只要知道整箱總重及實際運費，不必逐筆輸入重量。新增運回後勾選商品／訂單，系統自動依份數及商品相對重量分攤，每款商品的單件運回費無條件進位至整元；確認分攤後，整批產生賣貨便寄件單，需要包材的寄件單另收 20 元，賣貨便商品價格不含包材。</div>
  <div class="card filters">${filterInput("bq","搜尋批次","批次名稱／物流單號")}${filterSelect("bc","運回地區",countries)}</div>
  <div class="stack-list">${bs.map(b=>{
   const os=bsRows(b),items=bsProducts(os,b),a=bsActualAllocation(b),issue=b.status==="已確認"?"":bsIssue(b,os);
@@ -117,7 +117,7 @@ function bsPage(){
   const pending=os.filter(o=>!o.secondReady&&!sfClosed(o)).length;
   return `<article class="item-card"><div class="item-title"><div><h3>${esc(b.name)}</h3><p class="muted">${esc(countryOf(b))} · ${date(b.date)} · ${esc(bsMethod(b))} · 代墊：${esc(b.payer||"未設定")}</p></div>${badge(b.status,b.status==="已確認"?"good":"warn")}</div>
   <div class="due-grid"><div><small>本次總重</small><strong>${totalWeight>0?bsKg(totalWeight):"未填"}</strong></div><div><small>國際運費</small><strong>${money(bsIntl(b))}</strong>${b.intlMode==="rate"?`<small>${bsAverage(num(b.intlRate))}／kg</small>`:""}</div><div><small>運回費總額（含境內／其他）</small><strong>${money(batchTotal(b))}</strong></div></div>
-  <div class="item-meta"><span>境內運費 <strong>${money(b.krDomestic)}</strong></span><span>其他費用 <strong>${money(b.other)}</strong></span><span>積材費 <strong>${money(b.volumetricFee)}</strong></span><span>商品 <strong>${items.length} 種・${sum(os,orderQty)} 件</strong></span><span>訂單 <strong>${os.length} 筆</strong></span>${b.tracking?`<span>物流單號 <strong>${esc(b.tracking)}</strong></span>`:""}</div>
+  <div class="item-meta"><span>境內運回費 <strong>${money(b.krDomestic)}</strong></span><span>其他費用 <strong>${money(b.other)}</strong></span><span>積材費 <strong>${money(b.volumetricFee)}</strong></span><span>商品 <strong>${items.length} 種・${sum(os,orderQty)} 件</strong></span><span>訂單 <strong>${os.length} 筆</strong></span>${b.tracking?`<span>物流單號 <strong>${esc(b.tracking)}</strong></span>`:""}</div>
   ${issue?`<div class="notice">${esc(issue)}</div>`:""}
   ${bsProductTable(b,os,a)}
   ${bsVolumeTable(b,os)}

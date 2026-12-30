@@ -38,7 +38,7 @@ function msBuildProducts(parcels){
   for(let i=0;i<parts;i++){
    const suffix=parts>1?"（"+(i+1)+"）":"";
    const title=msUnique(msCut(msWidth(name),60-suffix.length)+suffix,60,names);
-   const description=msCut(msClean(name)+" 二補｜請選擇自己的社群暱稱下單。金額已含本次運回費、應併尾款與其他費用。包材費20元請另外下單，賣貨便國內運費另計。",2000);
+   const description=msCut(msClean(name)+" 二補｜請選擇自己的社群暱稱下單。金額已含本次運回費、代收服務費（如適用）、應併尾款與其他費用。如需包材，20元請另外下單，賣貨便國內運費另計。",2000);
    products.push({name:title,group:name,description,specs:specs.slice(i*msSpecLimit,(i+1)*msSpecLimit)});
   }
  }

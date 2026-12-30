@@ -73,7 +73,7 @@ function boRowInfo(o){
 function boTableHeader(extra=""){
  return `<thead><tr><th class="ot-frozen">勾選</th><th>社群暱稱</th><th>商品</th><th class="ot-num">數量</th><th>販售批次</th><th>預計出貨日期</th>${extra}</tr></thead>`;
 }
-function showBatchManager(batchId="",groupId=""){
+function showBatchManager(batchId="",groupId="",preselected=[]){
  if(!rcSyncReady())throw Error("資料同步中，請稍後再試");
  const group=val(groupId,"groups");
  const drafts=byNewest(data.batches.filter(b=>b.status!=="已確認"&&(!group||countryOf(b)===countryOf(group))));
@@ -86,13 +86,14 @@ function showBatchManager(batchId="",groupId=""){
  let target=batchId||drafts[0].id,selected=new Set(),weights=new Map(),initial=new Set(),list=[];
  const reset=()=>{initial=new Set(snapshot.filter(o=>o.batchId===target).map(o=>o.id));selected=new Set(initial);weights.clear()};
  reset();
+ for(const id of preselected){const o=snapshot.find(o=>o.id===id);if(o&&!boBatchReason(o,val(target,"batches")))selected.add(id)}
  const groupOptions=[["","全部團務"],...listGroups()];
  const releaseOptions=[["","全部販售批次"],...boRoundOptions(snapshot)];
  showModal("批次加入／移出運回",
- `<div class="notice">選擇團務與販售批次後，可一鍵全選。已在其他運回批次、已正式開立二補或已確認的批次不會被覆蓋。整箱分攤只需選擇運回內容物，不用輸入個別重量。</div>
+ `<div class="notice">選擇團務與販售批次後，可一鍵全選。已在其他運回批次、已正式開立二補或已確認的批次不會被覆蓋。代購整箱分攤不需秤個別商品；代收包裹請切換逐筆訂單並填實際重量。</div>
  <div class="form-row">${boSelect("boTarget","運回批次",drafts.map(b=>[b.id,countryOf(b)+"｜"+b.name]),target)}${boSelect("boGroup","團務",groupOptions,groupId)}</div>
  <div class="form-row">${boSelect("boRound","販售批次",releaseOptions)}${boSelect("boView","顯示", [["eligible","可加入／已在本批"],["assigned","僅顯示已勾選"],["all","全部訂單"]],"eligible")}</div>
- <div class="form-row">${boSelect("boPickMode","勾選方式",[["products","按商品整批選擇"],["orders","逐筆訂單調整"]],val(target,"batches")?.method==="weight"?"orders":"products")}<div class="form-group"><label for="boSearch">搜尋買家／商品</label><input type="search" id="boSearch" placeholder="可留空，整團勾選"></div></div>
+ <div class="form-row">${boSelect("boPickMode","勾選方式",[["products","按商品整批選擇"],["orders","逐筆訂單調整"]],(val(target,"batches")?.method==="weight"||val(groupId,"groups")?.receivingGroup)?"orders":"products")}<div class="form-group"><label for="boSearch">搜尋買家／商品</label><input type="search" id="boSearch" placeholder="可留空，整團勾選"></div></div>
  <div class="bo-controls"><button type="button" class="btn primary" id="boSelectAll">全選目前篩選</button><button type="button" class="btn secondary" id="boUnselectAll">取消目前篩選</button><span id="boCount" class="muted" role="status"></span></div><div id="boContents" class="notice bo-contents" aria-live="polite"></div>
  <div class="ot-scroll bo-table-wrap" id="boTable"></div><p class="small-print">取消已在本批的勾選，儲存時會移出；其他團務的既有分配會保留。</p>`,
  async()=>{
@@ -101,7 +102,7 @@ function showBatchManager(batchId="",groupId=""){
   for(const o of snapshot){
    const was=initial.has(o.id),now=selected.has(o.id),p={};
    if(was!==now)p.batchId=now?target:"";
-   if(b.method==="weight"&&now&&weights.has(o.id)&&String(weights.get(o.id))!==String(o.weight??"")){
+   if((b.method==="weight"||prIs(o)||prUnopened(o)&&num(b.volumetricFee)>0)&&now&&weights.has(o.id)&&String(weights.get(o.id))!==String(o.weight??"")){
     const w=weights.get(o.id);if(w!==""&&(!Number.isFinite(Number(w))||Number(w)<0))throw Error("重量不可為負數或無效數值");
     p.weight=w===""?"":Number(w);
    }
@@ -134,15 +135,15 @@ function showBatchManager(batchId="",groupId=""){
    });
    count();return;
   }
-  root.innerHTML=list.length?`<table class="ot-table bo-table">${boTableHeader("<th>團務</th>"+(b?.method==="weight"?"<th>重量 kg（舊版）</th>":"")+"<th>目前運回</th>")}<tbody>${list.map(o=>{
+  root.innerHTML=list.length?`<table class="ot-table bo-table">${boTableHeader("<th>團務</th>"+((b?.method==="weight"||list.some(o=>prIs(o)||prUnopened(o)&&num(b.volumetricFee)>0))?"<th>原包裹實重 kg</th>":"")+"<th>目前運回</th>")}<tbody>${list.map(o=>{
    const blocked=boBatchReason(o,b),checked=selected.has(o.id),w=weights.has(o.id)?weights.get(o.id):o.weight??"";
-   return `<tr><td class="ot-frozen bo-check"><input type="checkbox" data-bo-id="${esc(o.id)}" aria-label="選擇 ${esc(o.nick)} ${esc(o.title)}" ${checked?"checked":""} ${blocked?"disabled":""}></td>${boRowInfo(o)}<td>${esc(groupName(o))}</td>${b?.method==="weight"?`<td><input data-bo-weight="${esc(o.id)}" class="bo-weight" type="number" min="0" step="0.001" inputmode="decimal" aria-label="重量 kg" value="${esc(w)}" ${blocked||!checked?"disabled":""}></td>`:""}<td>${esc(blocked|| (o.batchId?batchName(o):"未分配"))}</td></tr>`;
+   return `<tr><td class="ot-frozen bo-check"><input type="checkbox" data-bo-id="${esc(o.id)}" aria-label="選擇 ${esc(o.nick)} ${esc(o.title)}" ${checked?"checked":""} ${blocked?"disabled":""}></td>${boRowInfo(o)}<td>${esc(groupName(o))}</td>${(b?.method==="weight"||prIs(o)||prUnopened(o)&&num(b.volumetricFee)>0)?`<td><input data-bo-weight="${esc(o.id)}" class="bo-weight" type="number" min="0" step="0.001" inputmode="decimal" aria-label="重量 kg" value="${esc(w)}" ${blocked||!checked?"disabled":""}></td>`:list.some(o=>prIs(o)||prUnopened(o)&&num(b.volumetricFee)>0)?"<td>—</td>":""}<td>${esc(blocked|| (o.batchId?batchName(o):"未分配"))}</td></tr>`;
   }).join("")}</tbody></table>`:empty("沒有符合篩選的訂單");
   root.querySelectorAll("[data-bo-id]").forEach(el=>el.onchange=()=>{if(el.checked)selected.add(el.dataset.boId);else selected.delete(el.dataset.boId);const row=el.closest("tr");const w=row.querySelector("[data-bo-weight]");if(w)w.disabled=!el.checked;count()});
   root.querySelectorAll("[data-bo-weight]").forEach(el=>el.oninput=()=>weights.set(el.dataset.boWeight,el.value));
   count();
  };
- $("#boTarget").onchange=()=>{const next=$("#boTarget").value;if(next===target)return;if((weights.size||[...selected].some(id=>!initial.has(id))||[...initial].some(id=>!selected.has(id)))&&!confirm("切換運回批次會放棄未儲存的分配變更，確定切換？")){$("#boTarget").value=target;return}target=next;reset();$("#boPickMode").value=val(target,"batches")?.method==="weight"?"orders":"products";draw()};
+ $("#boTarget").onchange=()=>{const next=$("#boTarget").value;if(next===target)return;if((weights.size||[...selected].some(id=>!initial.has(id))||[...initial].some(id=>!selected.has(id)))&&!confirm("切換運回批次會放棄未儲存的分配變更，確定切換？")){$("#boTarget").value=target;return}target=next;reset();$("#boPickMode").value=(val(target,"batches")?.method==="weight"||val(groupId,"groups")?.receivingGroup)?"orders":"products";draw()};
  $("#boGroup").onchange=()=>{const g=$("#boGroup").value,opts=[["","全部販售批次"],...boRoundOptions(snapshot.filter(o=>!g||o.groupId===g))];$("#boRound").innerHTML=opts.map(([v,l])=>boOption(v,l)).join("");draw()};
  $("#boRound").onchange=draw;$("#boView").onchange=draw;$("#boPickMode").onchange=draw;$("#boSearch").oninput=draw;
  $("#boSelectAll").onclick=()=>{const b=val(target,"batches");for(const o of list)if(!boBatchReason(o,b))selected.add(o.id);draw()};

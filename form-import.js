@@ -33,17 +33,17 @@ function fiLoadGis(){
 function fiInvalidate(){
  fi.preview=null;const b=fiEl("saveModal");if(b)b.disabled=true;const p=fiEl("fiPreview");if(p)p.innerHTML="";
 }
-function showFormImport(){
- if(!data.groups.length){toast("請先建立這次表單所屬的團務",true);editGroup("");return;}
- fi={headers:[],rows:[],source:null,token:null,session:uid(),products:[]};
- const selected=filters.og||data.groups[0].id;
+function showFormImport(receiving=false){
+ if(!receiving&&!data.groups.some(g=>!g.receivingGroup)){toast("請先建立這次表單所屬的團務",true);editGroup("");return;}
+ fi={headers:[],rows:[],source:null,token:null,session:uid(),products:[],receiving};
+ const selected=filters.og||data.groups.find(g=>!g.receivingGroup)?.id||"";
  const client=localStorage.getItem(FI_CLIENT_KEY)||"";
- showModal("Google 表單回覆匯入",
+ showModal(receiving?"同步萬用代收表單":"Google 表單回覆匯入",
  `<div class="notice">直接讀取私人試算表，不需要公開分享。Google 授權僅限讀取試算表，確認預覽後才會寫入 17Depot；匯款資料不會自動列為已收款。</div>
  <div class="field-section">1. 選擇團務及試算表</div>
- <div class="form-group"><label for="fiGroup">匯入到哪個團務</label><select id="fiGroup">${listGroups().map(([v,l])=>fiOption(v,l,selected)).join("")}</select><small>一份表單可以拆成多個品項，但請先選定所屬團務。</small></div>
+ ${receiving?'<div class="notice">一筆回覆對應一個原始包裹。重新讀取已匯入的回覆會更新海外單號，而不是新增包裹。</div>':'<div class="form-group"><label for="fiGroup">匯入到哪個團務</label><select id="fiGroup">'+listGroups().filter(([v])=>!val(v,"groups")?.receivingGroup).map(([v,l])=>fiOption(v,l,selected)).join("")+'</select><small>一份表單可以拆成多個品項，但請先選定所屬團務。</small></div>'}
  <div class="form-group"><label for="fiClient">Google OAuth 用戶端 ID</label><input id="fiClient" type="text" autocomplete="off" placeholder="…apps.googleusercontent.com" value="${esc(client)}"><small>首次設定後會記住用戶端 ID；不儲存 Google 密碼或權杖。此欄不是 Client secret。</small></div>
- <div class="form-group"><label for="fiLink">Google 試算表網址</label><input id="fiLink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…/edit"></div>
+ <div class="form-group"><label for="fiLink">Google 試算表網址</label><input id="fiLink" type="url" value="${receiving?"https://docs.google.com/spreadsheets/d/1J8BwnC73lHAuaGBgAhw_m8UJ-PUigr9QEbBuZP9Xsfo/edit":""}" placeholder="https://docs.google.com/spreadsheets/d/…/edit"></div>
  <div class="button-row"><button id="fiConnect" type="button" class="btn primary">登入 Google／讀取工作表</button></div>
  <p id="fiStatus" class="muted" role="status" style="margin:8px 0"></p>
  <div id="fiSheetArea" hidden></div>
@@ -51,7 +51,7 @@ function showFormImport(){
  <div id="fiMap"></div><p id="fiError" class="auth-message" role="alert"></p><div id="fiPreview"></div>`,
  async()=>{throw Error("請先完成欄位配對與預覽")});
  const mySession=fi.session;fiEl("saveModal").textContent="確認匯入";fiEl("saveModal").disabled=true;
- fiEl("fiGroup").addEventListener("change",()=>{fiInvalidate();if(fi.headers.length)fiRenderMap()});
+ fiEl("fiGroup")?.addEventListener("change",()=>{fiInvalidate();if(fi.headers.length)fiRenderMap()});
  fiEl("fiLink").addEventListener("input",()=>{fi.token=null;fi.source=null;fiEl("fiSheetArea").hidden=true;fiInvalidate();fiEl("fiMap").innerHTML="";fi.headers=[];fi.rows=[];fiStatus("")});
  fiEl("fiClient").addEventListener("input",()=>{fi.token=null;fiEl("fiSheetArea").hidden=true;fiInvalidate();fiEl("fiMap").innerHTML="";fi.headers=[];fi.rows=[];fiStatus("")});
  fiEl("fiConnect").onclick=()=>fiConnect(mySession);
@@ -140,6 +140,7 @@ function fiDefaultConfig(){
  return {nick:fiGuess(/社群.*(暱稱|名稱|姓名)|社群暱稱|社群名稱|^暱稱$|^姓名$|真實姓名|^買家$|^購買人$/i,/line|LINE/),line:fiGuess(/LINE.*(暱稱|名稱|姓名|帳號)|^LINE$/i),date:fiGuess(/時間戳記|timestamp|填單日期|收單日期|填表時間|回覆時間/i),declared:fiGuess(/匯款金額|轉帳金額|付款金額|實際匯款/i),last5:fiGuess(/末五碼|後五碼|末5碼|後5碼|末五位/i),transferDate:fiGuess(/(?:匯款|轉帳|付款).*(?:日期|時間)/i),transferBank:fiGuess(/(?:匯款|轉帳|付款).*銀行|銀行代碼|^銀行$/i),transferMethod:fiGuess(/付款方式|匯款方式|轉帳方式|支付方式/i),transferName:fiGuess(/(?:匯款|轉帳|付款).*(?:人|姓名|戶名)|帳戶姓名|^戶名$/i,/金額|末五碼|日期|時間|方式|銀行/),note:fiGuess(/備註|留言|其他說明/i),currency,rate:currency==="TWD"?"1":"",payer:"",products:[fiNewProduct()]};
 }
 function fiRenderMap(){
+ if(fi.receiving)return prImportRender();
  const el=fiEl("fiMap");if(!el)return;
  let conf={...fiDefaultConfig(),...(fiLoadConfig()||{})};fi.products=conf.products.map(p=>({...p}));
  el.innerHTML=`<div class="field-section">2. 配對回覆欄位 <span class="badge">${fi.rows.length} 列</span></div>

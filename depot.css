@@ -74,3 +74,16 @@
 @media(max-width:760px){.ha-head{align-items:flex-start;flex-direction:column;gap:10px;padding:14px}.ha-controls{width:100%;justify-content:flex-start;gap:8px}.ha-controls .form-group{flex:1;min-width:0}.ha-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ha-metrics .metric-val{font-size:clamp(1.05rem,4.3vw,1.4rem)}.ha-breakdown{padding:12px}.ha-table{font-size:.77rem}}
 
 .pr-table th,.pr-table td{white-space:nowrap}.pr-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:720px){.pr-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* v1.17 Receiving: compact, independently frozen selection and buyer columns. */
+.ot-table.pr-table{--pr-check-width:44px;--pr-buyer-width:108px;width:max-content;min-width:0}
+.ot-table.pr-table .pr-check,.ot-table.pr-table .pr-buyer{position:sticky;box-sizing:border-box;white-space:nowrap;background:#fff;z-index:2}
+.ot-table.pr-table .pr-check{left:0;width:var(--pr-check-width);min-width:var(--pr-check-width);max-width:var(--pr-check-width);padding:8px 3px;text-align:center}
+.ot-table.pr-table .pr-check input{margin:0;vertical-align:middle}
+.ot-table.pr-table .pr-buyer{left:var(--pr-check-width);width:var(--pr-buyer-width);min-width:var(--pr-buyer-width);max-width:var(--pr-buyer-width);padding:8px;text-align:left;border-right:1px solid #e4dbea;box-shadow:3px 0 5px #5d446214}
+.ot-table.pr-table thead .pr-check,.ot-table.pr-table thead .pr-buyer{z-index:5;background:#f1ecf8}
+.ot-table.pr-table tbody tr:nth-child(even) .pr-check,.ot-table.pr-table tbody tr:nth-child(even) .pr-buyer{background:#fdfbfe}
+.ot-table.pr-table tbody tr:hover .pr-check,.ot-table.pr-table tbody tr:hover .pr-buyer{background:#f5f0fa}
+.pr-buyer-edit{display:block;box-sizing:border-box;width:calc(var(--pr-buyer-width) - 17px);max-width:100%;padding:0;border:0;background:none;font:inherit;font-weight:750;color:var(--ink);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.pr-buyer-edit:hover,.pr-buyer-edit:focus-visible{color:var(--primary-dark);text-decoration:underline}
+@media(max-width:760px){.ot-table.pr-table{--pr-check-width:40px;--pr-buyer-width:94px}}

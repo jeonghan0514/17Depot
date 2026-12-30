@@ -44,13 +44,13 @@ async function prImportPlan(headers,rows,source,country,existing=data.orders.fil
 function prImportRender(){
  const el=fiEl("fiMap");
  try{prMap(fi.headers)}catch(e){el.innerHTML="";fiErr(e.message);return}
- el.innerHTML='<div class="field-section">代收欄位已自動配對</div><div class="notice">新包裹預設 17 類別（服務費 20 元），非 17 可在預覽逐筆改為 40 元。兩個拆箱欄分開保留。重新讀取原列即可同步後補的貨運單號；已確認的費用不會重算。</div>'+select("prCountry","新包裹代收地區","韓國",countries)+'<button type="button" class="btn primary" id="prPreviewBtn">預覽同步結果</button>';
+ el.innerHTML='<div class="field-section">代收欄位已自動配對</div><div class="notice">新包裹預設 17 類別（服務費 20 元），可於預覽逐筆改為非 17（40 元）或自己人（0 元）。兩個拆箱欄分開保留。重新讀取原列即可同步後補的貨運單號；已確認的費用不會重算。</div>'+select("prCountry","新包裹代收地區","韓國",countries)+'<button type="button" class="btn primary" id="prPreviewBtn">預覽同步結果</button>';
  const country=$("#f_prCountry");country.onchange=fiInvalidate;
  fiEl("prPreviewBtn").onclick=async()=>{
   fiInvalidate();fiErr("");try{
    const session=fi.session,p=await prImportPlan(fi.headers,fi.rows,fi.source,country.value);if(fi.session!==session)return;
    fi.preview=p;const fresh=p.plans.filter(x=>!x.old).length;
-   fiEl("fiPreview").innerHTML='<div class="notice">新增 '+fresh+' 個｜更新 '+(p.plans.length-fresh)+' 個｜無變更 '+p.unchanged+' 個'+(p.errors.length?'｜需核對 '+p.errors.length+' 列':'')+'</div>'+[...p.errors,...p.warnings].map(x=>'<p class="auth-message">'+esc(x)+'</p>').join("")+(p.plans.length?sfTable(["列","操作","暱稱","內容物","預計出貨","貨運單號","拆箱加強","拆箱運回","代收類別"],p.plans.map((x,i)=>{const r=x.old?{...x.old,...x.patch}:x.record;const type=x.old?esc(r.parcelType):'<select data-pr-type="'+i+'"><option value="17">17｜20元</option><option value="非17">非17｜40元</option></select>';return "<tr>"+sfCells([x.row,x.old?"更新":"新增",esc(r.nick),esc(r.title),esc(r.parcelEtaRaw||"—"),esc(r.inboundTracking||"待補"),esc(prChoiceLabel(r.parcelReinforce)),esc(prChoiceLabel(r.parcelUnbox)),type])+"</tr>"}).join("")):"");
+   fiEl("fiPreview").innerHTML='<div class="notice">新增 '+fresh+' 個｜更新 '+(p.plans.length-fresh)+' 個｜無變更 '+p.unchanged+' 個'+(p.errors.length?'｜需核對 '+p.errors.length+' 列':'')+'</div>'+[...p.errors,...p.warnings].map(x=>'<p class="auth-message">'+esc(x)+'</p>').join("")+(p.plans.length?sfTable(["列","操作","暱稱","內容物","預計出貨","貨運單號","拆箱加強","拆箱運回","代收類別"],p.plans.map((x,i)=>{const r=x.old?{...x.old,...x.patch}:x.record;const type=x.old?esc(prTypeLabel(r.parcelType)):'<select data-pr-type="'+i+'">'+prTypes.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===r.parcelType?"selected":"")+'>'+esc(l)+'</option>').join("")+'</select>';return "<tr>"+sfCells([x.row,x.old?"更新":"新增",esc(r.nick),esc(r.title),esc(r.parcelEtaRaw||"—"),esc(r.inboundTracking||"待補"),esc(prChoiceLabel(r.parcelReinforce)),esc(prChoiceLabel(r.parcelUnbox)),type])+"</tr>"}).join("")):"");
    fiEl("saveModal").disabled=!!p.errors.length||!p.plans.length||p.plans.length>350;
    if(p.plans.length>350)fiErr("請縮小讀取範圍，每次最多 350 筆變更。");
    currentModal=async()=>{if(fi.preview!==p||p.errors.length)throw Error("請重新預覽");for(const el of $$("[data-pr-type]"))p.plans[Number(el.dataset.prType)].record.parcelType=el.value;await prCommit(p.plans);toast("同步完成："+fresh+" 個新增、"+(p.plans.length-fresh)+" 個更新")};

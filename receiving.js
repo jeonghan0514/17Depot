@@ -4,13 +4,15 @@ const prIs=o=>o?.parcelService===true;
 const prCountry=o=>countries.includes(o?.parcelCountry)?o.parcelCountry:orderCountry(o);
 const prGroupId=c=>"receiving_"+({韓國:"KR",日本:"JP",中國:"CN",其他:"OT"}[c]||"KR");
 const prGroupRecord=c=>({id:prGroupId(c),name:"萬用代收｜"+c,country:c,kind:"包裹代收",status:"開團中",receivingGroup:true,supplier:"",note:""});
-const prServiceFee=o=>prIs(o)&&orderQty(o)>0?(o.parcelType==="非17"?40:20):0;
+const prTypes=[["17","SEVENTEEN（20元）",20],["非17","非17（40元）",40],["自己人","自己人（0元）",0]];
+const prTypeLabel=v=>prTypes.find(([k])=>k===v)?.[1]||String(v||"待確認");
+const prServiceFee=o=>prIs(o)&&orderQty(o)>0?(prTypes.find(([k])=>k===o.parcelType)?.[2]??20):0;
 const prNeedsPack=o=>o.parcelReinforce==="yes"||o.parcelUnbox==="yes";
 const prUnopened=o=>prIs(o)?o.parcelUnbox==="no":o.shipMode==="原箱不拆";
 const prMode=v=>v==="yes"?"一般商品／拆箱":v==="no"?"原箱不拆":"代收待確認";
 const prChoiceLabels=[["","待確認"],["yes","是"],["no","否"]];
 const prChoiceLabel=v=>v==="yes"?"是":v==="no"?"否":"待確認";
-const prReady=o=>!prIs(o)||(o.parcelUnbox==="yes"||o.parcelUnbox==="no")&&(o.parcelReinforce==="yes"||o.parcelReinforce==="no")&&["17","非17"].includes(o.parcelType);
+const prReady=o=>!prIs(o)||(o.parcelUnbox==="yes"||o.parcelUnbox==="no")&&(o.parcelReinforce==="yes"||o.parcelReinforce==="no")&&prTypes.some(([k])=>k===o.parcelType);
 function prChoice(raw){
  const t=String(raw??"").trim().toLowerCase().replace(/\s/g,"");if(!t)return "";
  if(/^(否|no|n|0|不用|不需要|不要)|不拆箱|不拆|原箱|原封|無需|不加強/.test(t))return "no";
@@ -55,7 +57,7 @@ function prEdit(id=""){
  const o=val(id,"orders");if(id&&!prIs(o))throw Error("找不到代收包裹");
  const x=o||{date:today(),parcelCountry:filters.prc||"韓國",parcelType:"17",parcelReinforce:"",parcelUnbox:"",status:"已下單／待到貨"};
  const locked=o&&prLocked(o),original=o?{...o}:null;
- const finances=locked?'<div class="notice">運回分攤或二補已確認，包裹費用、拆箱方式、重量及買家不可直接修改；如需更正請先撤回出貨單／解除分攤確認。</div>'+prDetail(x):columns(select("parcelCountry","代收地區",prCountry(x),countries),select("parcelType","代收類別",x.parcelType,[["17","SEVENTEEN（20元）"],["非17","非17（40元）"]]))+columns(field("nick","社群暱稱",x.nick||"","text",{required:true}),field("parcelChannel","購買商品通路",x.parcelChannel||""))+area("title","購買商品及數量",x.title||"")+columns(select("parcelReinforce","拆箱加強包裝服務",x.parcelReinforce,prChoiceLabels),select("parcelUnbox","是否拆箱運回",x.parcelUnbox,prChoiceLabels))+field("weight","原包裹實際重量（kg）",x.weight??"","number",{min:0,step:"0.001"})+field("lineName","LINE姓名＋IG帳號（內部識別，選填）",x.lineName||"");
+ const finances=locked?'<div class="notice">運回分攤或二補已確認，包裹費用、拆箱方式、重量及買家不可直接修改；如需更正請先撤回出貨單／解除分攤確認。</div>'+prDetail(x):columns(select("parcelCountry","代收地區",prCountry(x),countries),select("parcelType","代收費用類別",x.parcelType,prTypes.map(([v,l])=>[v,l])))+columns(field("nick","社群暱稱",x.nick||"","text",{required:true}),field("parcelChannel","購買商品通路",x.parcelChannel||""))+area("title","購買商品及數量",x.title||"")+columns(select("parcelReinforce","拆箱加強包裝服務",x.parcelReinforce,prChoiceLabels),select("parcelUnbox","是否拆箱運回",x.parcelUnbox,prChoiceLabels))+field("weight","原包裹實際重量（kg）",x.weight??"","number",{min:0,step:"0.001"})+field("lineName","LINE姓名＋IG帳號（內部識別，選填）",x.lineName||"");
  showModal(id?"編輯代收包裹":"新增代收包裹",finances+columns(field("parcelEtaRaw","預計出貨日期／原填寫內容",x.parcelEtaRaw||x.sellerShipDate||""),field("inboundTracking","海外貨運單號",x.inboundTracking||""))+(!locked?columns(field("date","登記日期",x.date||today(),"date",{required:true}),select("status","包裹進度",x.status,prStates)):"")+(o&&(o.parcelReinforceRaw||o.parcelUnboxRaw)?'<div class="notice">原表單回答｜拆箱加強：'+esc(o.parcelReinforceRaw||"—")+'｜拆箱運回：'+esc(o.parcelUnboxRaw||"—")+'</div>':"")+area("note","備註",x.note||""),async f=>{
   if(!o){f.nick=required(f.nick,"社群暱稱");f.title=required(f.title,"購買商品及數量");if(!boDateValid(f.date)||!f.date)throw Error("登記日期無效");nonneg(f,["weight"]);const record={...prNewRecord(f),status:f.status};await prCommit([{id:"parcel_"+uid(),record}]);}
   else{
@@ -65,16 +67,40 @@ function prEdit(id=""){
   }toast("代收包裹已儲存");
  });
 }
-function prDetail(o){return '<div class="notice">'+esc(o.nick)+'｜'+esc(o.title)+'｜'+esc(prCountry(o))+'<br>服務費 '+money(prServiceFee(o))+'；拆箱加強 '+prChoiceLabel(o.parcelReinforce)+'；拆箱運回 '+prChoiceLabel(o.parcelUnbox)+'</div>'}
-function prVisible(){return byNewest(data.orders.filter(prIs)).filter(o=>matches(filters.prq,o.nick,o.title,o.parcelChannel,o.inboundTracking)&&(!filters.prc||prCountry(o)===filters.prc)&&(!filters.prs||prStatus(o)===filters.prs)&&(!filters.pru||String(o.parcelUnbox||"unknown")===filters.pru))}
+function prDetail(o){return '<div class="notice">'+esc(o.nick)+'｜'+esc(o.title)+'｜'+esc(prCountry(o))+'<br>代收類別 '+esc(prTypeLabel(o.parcelType))+'；服務費 '+money(prServiceFee(o))+'；拆箱加強 '+prChoiceLabel(o.parcelReinforce)+'；拆箱運回 '+prChoiceLabel(o.parcelUnbox)+'</div>'}
+// Sort by a valid expected seller ship date; explicit year/month is sortable by month
+// without altering the original text. Unspecified or unparseable dates stay last.
+function prEtaSortKey(o){
+ const raw=String(o.parcelEtaRaw||o.sellerShipDate||"").trim().normalize("NFKC");
+ if(!raw)return "";
+ const full=prEta(raw)||prEta(raw.replace(/年/g,"/").replace(/月/g,"/").replace(/日/g,""));
+ if(full)return full;
+ const m=raw.match(/^(\d{4})(?:年|[./-])(\d{1,2})(?:月(?:初|上旬|中旬|中|下旬|底|末)?)?$/);
+ if(m&&Number(m[2])>=1&&Number(m[2])<=12)return m[1]+"-"+m[2].padStart(2,"0")+"-01";
+ return "";
+}
+function prSort(os,mode){
+ if(!["ship-asc","ship-desc"].includes(mode))return os;
+ const keys=new Map(os.map(o=>[o,prEtaSortKey(o)])),direction=mode==="ship-asc"?1:-1;
+ return [...os].sort((a,b)=>{
+  const x=keys.get(a),y=keys.get(b);
+  if(!x||!y)return x?-1:y?1:0;
+  return direction*x.localeCompare(y);
+ });
+}
+function prVisible(){return prSort(byNewest(data.orders.filter(prIs)).filter(o=>matches(filters.prq,o.nick,o.title,o.parcelChannel,o.inboundTracking)&&(!filters.prc||prCountry(o)===filters.prc)&&(!filters.prs||prStatus(o)===filters.prs)&&(!filters.pru||String(o.parcelUnbox||"unknown")===filters.pru)),filters.prsort)}
+function prSortControl(){
+ const opts=[["","登記日期（新到舊）"],["ship-asc","預計出貨日期（早到晚）"],["ship-desc","預計出貨日期（晚到早）"]];
+ return '<div class="form-group"><label for="prSort">排列方式</label><select id="prSort" data-filter="prsort">'+opts.map(([v,l])=>'<option value="'+esc(v)+'" '+((filters.prsort||"")===v?"selected":"")+'>'+esc(l)+'</option>').join("")+'</select></div>';
+}
 function prPage(){
  const all=data.orders.filter(prIs),os=prVisible(),live=all.filter(o=>!sfClosed(o)),stats=[metric("代收包裹",String(live.length),"尚未完成"),metric("待補物流單號",String(live.filter(o=>!o.inboundTracking&&o.status==="已下單／待到貨").length)),metric("集運倉已簽收",String(live.filter(o=>o.status==="當地集運倉").length)),metric("抵台待分貨",String(live.filter(o=>o.status==="抵台待分貨"&&!o.sfId).length))];
  const headCols=["勾選","社群暱稱","代收地區","購買通路","包裹內容物／數量","預計出貨日期","海外貨運單號","拆箱加強","拆箱運回","代收服務費","包材","原包裹重量","運回批次","包裹狀態","操作"];
  for(const id of [...prSelection])if(!os.some(o=>o.id===id&&!prLocked(o)&&!sfClosed(o)))prSelection.delete(id);
- const body=os.map(o=>'<tr><td><input type="checkbox" class="pr-pick" data-pr-id="'+esc(o.id)+'" aria-label="選取 '+esc(o.nick)+'" '+(prSelection.has(o.id)?"checked":"")+' '+(prLocked(o)||sfClosed(o)?"disabled":"")+'></td><th class="ot-name" scope="row">'+esc(o.nick)+'</th>'+sfCells([esc(prCountry(o)),esc(o.parcelChannel||"—"),esc(o.title),esc(o.parcelEtaRaw||o.sellerShipDate||"未填"),esc(o.inboundTracking||"待補"),esc(prChoiceLabel(o.parcelReinforce)),badge(prChoiceLabel(o.parcelUnbox),o.parcelUnbox==="no"?"warn":""),money(prServiceFee(o)),prNeedsPack(o)?"同寄件單 $20":prReady(o)?"免包材":"待確認",num(o.weight)>0?bsKg(o.weight):"未秤重",esc(o.batchId?batchName(o):"尚未分配"),badge(prStatus(o),sfShipped(o.status)?"good":""),btn("編輯","pr-edit",o.id)+(o.sfId?"":btn("刪除","del-orders",o.id))])+'</tr>').join("");
+ const body=os.map(o=>'<tr><td class="pr-check"><input type="checkbox" class="pr-pick" data-pr-id="'+esc(o.id)+'" aria-label="選取 '+esc(o.nick)+'" '+(prSelection.has(o.id)?"checked":"")+' '+(prLocked(o)||sfClosed(o)?"disabled":"")+'></td><th class="pr-buyer" scope="row"><button class="pr-buyer-edit" type="button" data-action="pr-edit" data-id="'+esc(o.id)+'" title="'+esc(o.nick)+'｜點擊編輯">'+esc(o.nick)+'</button></th>'+sfCells([esc(prCountry(o)),esc(o.parcelChannel||"—"),esc(o.title),esc(o.parcelEtaRaw||o.sellerShipDate||"未填"),esc(o.inboundTracking||"待補"),esc(prChoiceLabel(o.parcelReinforce)),badge(prChoiceLabel(o.parcelUnbox),o.parcelUnbox==="no"?"warn":""),(o.parcelType==="自己人"?"自己人｜":"")+money(prServiceFee(o)),prNeedsPack(o)?"同寄件單 $20":prReady(o)?"免包材":"待確認",num(o.weight)>0?bsKg(o.weight):"未秤重",esc(o.batchId?batchName(o):"尚未分配"),badge(prStatus(o),sfShipped(o.status)?"good":""),btn("編輯","pr-edit",o.id)+(o.sfId?"":btn("刪除","del-orders",o.id))])+'</tr>').join("");
  const status=[...new Set(all.map(prStatus))].sort();
  return head("代收管理","萬用代收表單一列對應一個原始包裹；海外貨運單號與國內出貨進度分開。",btn("同步萬用代收表單","pr-import","","primary")+btn("＋ 新增代收包裹","pr-edit"))+
- '<div class="metrics pr-metrics">'+stats.join("")+'</div><div class="card filters">'+filterInput("prq","搜尋","暱稱／內容物／單號")+filterSelect("prc","地區",countries)+filterSelect("prs","包裹狀態",status)+filterSelect("pru","拆箱運回",[["yes","是"],["no","否"],["unknown","待確認"]])+'</div><section class="ot-card"><div class="ot-group-head"><h3>代收包裹總表</h3><strong>'+os.length+' 個包裹｜服務費 '+money(sum(os,prServiceFee))+'</strong></div><div class="sf-bulk-toolbar"><label class="checkbox-line"><input type="checkbox" id="prAll" '+(os.filter(o=>!prLocked(o)&&!sfClosed(o)).length&&os.filter(o=>!prLocked(o)&&!sfClosed(o)).every(o=>prSelection.has(o.id))?"checked":"")+'> 全選目前清單</label><span id="prCount">已選 '+prSelection.size+' 個</span>'+btn("批量更新包裹狀態","pr-status")+' '+btn("加入運回","pr-batch")+'</div>'+(os.length?'<div class="ot-scroll"><table class="ot-table pr-table"><thead><tr>'+headCols.map(h=>"<th>"+esc(h)+"</th>").join("")+'</tr></thead><tbody>'+body+'</tbody></table></div>':empty("尚無代收包裹，請同步萬用代收表單或新增。"))+'</section>';
+ '<div class="metrics pr-metrics">'+stats.join("")+'</div><div class="card filters">'+filterInput("prq","搜尋","暱稱／內容物／單號")+filterSelect("prc","地區",countries)+filterSelect("prs","包裹狀態",status)+filterSelect("pru","拆箱運回",[["yes","是"],["no","否"],["unknown","待確認"]])+prSortControl()+'</div><section class="ot-card"><div class="ot-group-head"><h3>代收包裹總表</h3><strong>'+os.length+' 個包裹｜服務費 '+money(sum(os,prServiceFee))+'</strong></div><div class="sf-bulk-toolbar"><label class="checkbox-line"><input type="checkbox" id="prAll" '+(os.filter(o=>!prLocked(o)&&!sfClosed(o)).length&&os.filter(o=>!prLocked(o)&&!sfClosed(o)).every(o=>prSelection.has(o.id))?"checked":"")+'> 全選目前清單</label><span id="prCount">已選 '+prSelection.size+' 個</span>'+btn("批量更新包裹狀態","pr-status")+' '+btn("加入運回","pr-batch")+'</div>'+(os.length?'<div class="ot-scroll"><table class="ot-table pr-table"><thead><tr>'+headCols.map((h,i)=>'<th scope="col"'+(i===0?' class="pr-check"':i===1?' class="pr-buyer"':"")+'>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+body+'</tbody></table></div>':empty("尚無代收包裹，請同步萬用代收表單或新增。"))+'</section>';
 }
 const prSelection=new Set();
 function prUpdateCount(){const t=$("#prCount");if(t)t.textContent="已選 "+prSelection.size+" 個"}

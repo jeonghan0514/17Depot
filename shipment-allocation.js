@@ -122,7 +122,7 @@ function bsPage(){
   ${bsProductTable(b,os,a)}
   ${bsVolumeTable(b,os)}
   ${a?`<div class="item-meta"><span>分攤應收總額 <strong>${money(sum([...a.values()],v=>v))}</strong></span><span>分攤差額（應收－成本） <strong>${money(sum([...a.values()],v=>v)-batchTotal(b))}</strong></span></div>`:""}
-  <p class="small-print">${items.length>1&&bsBulk(b)?(items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。")+" ":""}${bsHistoric(b)?"此批為舊版已確認分攤，保留原始金額，不會自動重算。":"每款商品單件運回費無條件進位，同款同價，再乘購買數量；應收總額可高於運回費成本，不會低於成本。"} 代收費依原始包裹數計算，需包材的寄件單另收 20 元；不拆箱包裹依實重分攤積材費；國內運費由平台另收。</p>
+  <p class="small-print">${items.length>1&&bsBulk(b)?(items.every(p=>p.ratio===1)?"目前各商品預設等重；若混貨重量差異大，可在「編輯總重／運費」調整相對重量。":"分攤重量依商品相對重量比例由實際總重推算。")+" ":""}${bsHistoric(b)?"此批為舊版已確認分攤，保留原始金額，不會自動重算。":"每款商品單件運回費無條件進位，同款同價，再乘購買數量；應收總額可高於運回費成本，不會低於成本。"} 代收費與加強包裝費（25 元／選擇加強的原始包裹）依原始包裹數計算，需包材的寄件單另收 20 元；不拆箱包裹依實重分攤積材費；國內運費由平台另收。</p>
   ${sfBatchBuyerTable(b,os,a)}
   ${b.note?`<p class="muted">${esc(b.note)}</p>`:""}<div class="item-actions">
   ${b.status==="已確認"?btn("解除確認","unlock",b.id):btn("加入／管理訂單","manage-batch",b.id,"primary")+btn("編輯總重／運費","batch",b.id)+(bsBulk(b)?"":btn("改用整箱分攤","batch-bulk",b.id))}

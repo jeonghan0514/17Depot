@@ -28,15 +28,15 @@ const haBookedService=o=>prIs(o)&&o.secondReady&&orderQty(o)>0?(haNumber(o.sfSer
 function haProfit(os,es){
  const active=os.filter(o=>orderQty(o)>0),purchases=active.filter(o=>!prIs(o)),receiving=active.filter(prIs);
  const purchaseRevenue=sum(purchases,first),purchaseKnown=purchases.filter(haCostKnown),purchaseCosts=sum(purchaseKnown,purchaseCost),purchaseMissing=purchases.length-purchaseKnown.length;
- const serviceRevenue=sum(receiving,haBookedService),serviceOther=sum(receiving,first),serviceKnown=receiving.filter(haCostKnown),serviceCosts=sum(serviceKnown,purchaseCost),serviceMissing=receiving.length-serviceKnown.length;
+ const serviceRevenue=sum(receiving,haBookedService),reinforceRevenue=sum(receiving,prBookedReinforce),serviceOther=sum(receiving,first),serviceKnown=receiving.filter(haCostKnown),serviceCosts=sum(serviceKnown,purchaseCost),serviceMissing=receiving.length-serviceKnown.length;
  const purchaseGross=purchaseMissing?null:purchaseRevenue-purchaseCosts;
- const serviceGross=serviceMissing?null:serviceRevenue+serviceOther-serviceCosts;
+ const serviceGross=serviceMissing?null:serviceRevenue+reinforceRevenue+serviceOther-serviceCosts;
  const packIncome=sum(active.filter(o=>o.secondReady),o=>o.packFee),packExpense=sum(es.filter(e=>e.kind==="包材採購"),e=>e.amount);
  const packNet=packIncome-packExpense,otherExpense=sum(es.filter(e=>e.kind==="營運支出"),e=>e.amount);
- const revenue=purchaseRevenue+serviceRevenue+serviceOther,cost=purchaseCosts+serviceCosts,missing=purchaseMissing+serviceMissing,gross=missing?null:revenue-cost;
+ const revenue=purchaseRevenue+serviceRevenue+reinforceRevenue+serviceOther,cost=purchaseCosts+serviceCosts,missing=purchaseMissing+serviceMissing,gross=missing?null:revenue-cost;
  return {
-  purchaseRevenue,purchaseCosts,purchaseMissing,purchaseGross,serviceRevenue,serviceOther,serviceCosts,serviceMissing,serviceGross,
-  serviceBooked:receiving.filter(o=>o.secondReady).length,servicePending:sum(receiving.filter(o=>!o.secondReady),prServiceFee),
+  purchaseRevenue,purchaseCosts,purchaseMissing,purchaseGross,serviceRevenue,reinforceRevenue,serviceOther,serviceCosts,serviceMissing,serviceGross,
+  serviceBooked:receiving.filter(o=>o.secondReady).length,servicePending:sum(receiving.filter(o=>!o.secondReady),prServiceFee),reinforcePending:sum(receiving.filter(o=>!o.secondReady),prReinforceFee),
   packIncome,packExpense,packNet,otherExpense,profit:gross===null?null:gross+packNet-otherExpense,
   expenseCount:es.filter(haOperatingExpense).length,revenue,cost,missing,gross
  };
@@ -62,8 +62,8 @@ function haProfitCards(t){
  return '<div class="ha-profit-grid">'+
   card("ha-purchase","代購毛利",t.purchaseGross,t.purchaseMissing?"部分採購成本未填，暫不顯示毛利":"商品金額減採購成本，不含運費。",
    row("代購商品收入",money(t.purchaseRevenue))+row("代購商品成本",haSubtract(t.purchaseCosts)+haMissingCost(t.purchaseMissing)))+
-  card("ha-service","代收服務收入",t.serviceRevenue,"已開帳 "+t.serviceBooked+" 個原始包裹；非實收。",
-   row("尚未開帳（未計入）",money(t.servicePending))+
+  card("ha-service","代收收入",t.serviceRevenue+t.reinforceRevenue,"已開帳 "+t.serviceBooked+" 個原始包裹；非實收。",
+   row("代收服務收入",money(t.serviceRevenue))+row("加強包裝收入",money(t.reinforceRevenue))+row("尚未開帳服務費",money(t.servicePending))+row("尚未開帳加強包裝費",money(t.reinforcePending))+
    (unusualReceiving?row("代收其他商品款",money(t.serviceOther))+row("代收直接成本",haSubtract(t.serviceCosts)+haMissingCost(t.serviceMissing))+row("代收毛利",haAmount(t.serviceGross)):""))+
   card("ha-operating","預估營運利潤",t.profit,t.missing?"成本資料未齊，暫不顯示利潤":"代購毛利＋代收毛利＋包材差額－營運支出。",
    row("包材收入（已開帳）",money(t.packIncome))+row("包材採購支出",haSubtract(t.packExpense))+row("包材收支差額",money(t.packNet))+row("其他營運支出",haSubtract(t.otherExpense)))+
@@ -77,12 +77,12 @@ function haSelect(key,label,value,options,disabled=false){
 function haProfitTable(breakdown,periodLabel,activity=false,selectedKey=""){
  const extraService=breakdown.some(({stats:t})=>t.serviceOther||t.serviceCosts||t.serviceMissing);
  const max=Math.max(1,...breakdown.map(({stats:t})=>t.purchaseRevenue));
- const cols=[periodLabel,"代購商品收入","代購商品成本","代購毛利","代收服務收入",...(extraService?["代收毛利"]:[]),"包材收支差額","其他營運支出","預估營運利潤",...(activity?["有效品項","商品／包裹件數","商品款實收","已開帳二補","寄件張數"]:[])];
+ const cols=[periodLabel,"代購商品收入","代購商品成本","代購毛利","代收服務收入","加強包裝收入",...(extraService?["代收毛利"]:[]),"包材收支差額","其他營運支出","預估營運利潤",...(activity?["有效品項","商品／包裹件數","商品款實收","已開帳二補","寄件張數"]:[])];
  const cell=(amount,tone=false)=>'<td class="num'+(tone?' '+haTone(amount):'')+'">'+esc(haAmount(amount))+'</td>';
  const body=breakdown.map(({key,label,stats:t})=>{
   const selected=key===selectedKey;
   const bar=t.purchaseRevenue?'<div class="ha-bar" aria-hidden="true"><span style="width:'+100*t.purchaseRevenue/max+'%"></span></div>':"";
-  return '<tr'+(selected?' class="ha-highlight"':'')+'><th scope="row">'+esc(label)+(selected?' <span class="ha-selected">所選</span>':'')+'</th><td class="num ha-money">'+money(t.purchaseRevenue)+bar+'</td><td class="num">'+haSubtract(t.purchaseCosts)+(t.purchaseMissing?' <small class="ha-missing">（缺 '+t.purchaseMissing+' 筆）</small>':'')+'</td>'+cell(t.purchaseGross,true)+cell(t.serviceRevenue)+
+  return '<tr'+(selected?' class="ha-highlight"':'')+'><th scope="row">'+esc(label)+(selected?' <span class="ha-selected">所選</span>':'')+'</th><td class="num ha-money">'+money(t.purchaseRevenue)+bar+'</td><td class="num">'+haSubtract(t.purchaseCosts)+(t.purchaseMissing?' <small class="ha-missing">（缺 '+t.purchaseMissing+' 筆）</small>':'')+'</td>'+cell(t.purchaseGross,true)+cell(t.serviceRevenue)+cell(t.reinforceRevenue)+
    (extraService?cell(t.serviceGross,true):"")+cell(t.packNet,true)+'<td class="num">'+haSubtract(t.otherExpense)+'</td><td class="num ha-profit-total '+haTone(t.profit)+'">'+haAmount(t.profit)+'</td>'+
    (activity?'<td class="num">'+t.orders.toLocaleString("zh-TW")+'</td><td class="num">'+t.qty.toLocaleString("zh-TW")+'</td>'+cell(t.receipts)+cell(t.secondary)+'<td class="num">'+t.shipped.toLocaleString("zh-TW")+'</td>':"")+'</tr>';
  }).join("");
@@ -112,10 +112,10 @@ function haPage(){
  haProfitCards(t)+
  '<div class="metrics ha-metrics">'+
  metric("商品款實收",money(t.receipts),"依實際收款日期，扣除退款")+
- metric("已開帳二補",money(t.secondary),"含代收費、運回費及另下包材；非實收")+
+ metric("已開帳二補",money(t.secondary),"含代收費、加強包裝費、運回費及另下包材；非實收")+
  metric("有效訂單品項",t.orders.toLocaleString("zh-TW")+" 筆",t.qty.toLocaleString("zh-TW")+" 件・"+t.groups+" 個代購團務・"+t.receivingCount+" 個代收包裹")+
  '</div>'+placeholder+
  ((u.orders||u.payments||u.expenses)?'<div class="notice ha-empty">未納入期間統計：'+u.orders+' 筆訂單、'+u.payments+' 筆商品款收款／退款、'+u.expenses+' 筆營運／包材支出缺少正確日期。</div>':"")+
- '<p class="ha-basis">收入、採購成本及已開帳代收／包材依原收單月份歸屬；包材採購及營運支出依登記日期，代墊結清不是支出。商品款實收依收款日期，寄件張數依實際寄件日期。利潤不包含運費代收代付；已開帳二補含代收及包材，不能再加進利潤。未扣除未登記的費用，並非實際平台撥款。</p>'+
+ '<p class="ha-basis">收入、採購成本及已開帳代收／加強包裝／包材依原收單月份歸屬；包材採購及營運支出依登記日期，代墊結清不是支出。商品款實收依收款日期，寄件張數依實際寄件日期。利潤不包含運費代收代付；已開帳二補含代收、加強包裝及包材，不能再加進利潤。未扣除未登記的費用，並非實際平台撥款。</p>'+
  haBreakdown(year,month,years)+'</section>';
 }

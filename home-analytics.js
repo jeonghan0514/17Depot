@@ -1,6 +1,7 @@
 "use strict";
-// Dashboard period: sales, costs and open second charges are attributed by order date;
-// recorded merchandise receipts and actual shipping counts use their own event dates.
+// Income is attributed to the original order date; recorded expenses, receipts
+// and actual shipping counts use their own dates. The result is an accrual-style
+// estimate, not a statement of actual cash or platform settlement.
 function haDate(value){
  const d=String(value??"");
  if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return "";
@@ -11,43 +12,92 @@ const haIn=(value,prefix)=>{const d=haDate(value);return !!d&&(!prefix||d.starts
 const haNumber=v=>v!==""&&v!=null&&Number.isFinite(Number(v))&&Number(v)>=0;
 const haCostKnown=o=>haNumber(o.costTwd)||(haNumber(o.krwUnit)&&(o.currency==="TWD"||haNumber(o.rate)&&Number(o.rate)>0));
 const haMerchPayment=p=>paymentStage(p)==="商品金額"&&["收款","退款"].includes(p.kind);
-function haYears(){
- const years=new Set([today().slice(0,4)]);
- for(const o of data.orders)for(const d of [o.date,o.shipDate])if(haDate(d))years.add(d.slice(0,4));
- for(const p of data.payments)if(haMerchPayment(p)&&haDate(p.date))years.add(p.date.slice(0,4));
- return [...years].sort().reverse();
+const haOperatingExpense=e=>["包材採購","營運支出"].includes(e.kind);
+function haDates(){
+ return [...data.orders.flatMap(o=>[o.date,o.shipDate]),...data.payments.filter(haMerchPayment).map(p=>p.date),...data.expenses.filter(haOperatingExpense).map(e=>e.date)].map(haDate).filter(Boolean);
 }
+function haYears(){return [...new Set([today().slice(0,4),...haDates().map(d=>d.slice(0,4))])].sort().reverse()}
 function haDefaultYear(){
- const y=today().slice(0,4),dates=[...data.orders.map(o=>o.date),...data.orders.map(o=>o.shipDate),...data.payments.filter(haMerchPayment).map(p=>p.date)].map(haDate).filter(Boolean);
- const ys=dates.map(d=>d.slice(0,4));
+ const y=today().slice(0,4),ys=haDates().map(d=>d.slice(0,4));
  return ys.includes(y)||!ys.length?y:ys.sort().at(-1);
 }
 const haMonths=Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0"));
+// Use the frozen service fee from the issued parcel when present; older
+// records created before that field existed use the configured category.
+const haBookedService=o=>prIs(o)&&o.secondReady&&orderQty(o)>0?(haNumber(o.sfService)?num(o.sfService):prServiceFee(o)):0;
+function haProfit(os,es){
+ const active=os.filter(o=>orderQty(o)>0),purchases=active.filter(o=>!prIs(o)),receiving=active.filter(prIs);
+ const purchaseRevenue=sum(purchases,first),purchaseKnown=purchases.filter(haCostKnown),purchaseCosts=sum(purchaseKnown,purchaseCost),purchaseMissing=purchases.length-purchaseKnown.length;
+ const serviceRevenue=sum(receiving,haBookedService),serviceOther=sum(receiving,first),serviceKnown=receiving.filter(haCostKnown),serviceCosts=sum(serviceKnown,purchaseCost),serviceMissing=receiving.length-serviceKnown.length;
+ const purchaseGross=purchaseMissing?null:purchaseRevenue-purchaseCosts;
+ const serviceGross=serviceMissing?null:serviceRevenue+serviceOther-serviceCosts;
+ const packIncome=sum(active.filter(o=>o.secondReady),o=>o.packFee),packExpense=sum(es.filter(e=>e.kind==="包材採購"),e=>e.amount);
+ const packNet=packIncome-packExpense,otherExpense=sum(es.filter(e=>e.kind==="營運支出"),e=>e.amount);
+ const revenue=purchaseRevenue+serviceRevenue+serviceOther,cost=purchaseCosts+serviceCosts,missing=purchaseMissing+serviceMissing,gross=missing?null:revenue-cost;
+ return {
+  purchaseRevenue,purchaseCosts,purchaseMissing,purchaseGross,serviceRevenue,serviceOther,serviceCosts,serviceMissing,serviceGross,
+  serviceBooked:receiving.filter(o=>o.secondReady).length,servicePending:sum(receiving.filter(o=>!o.secondReady),prServiceFee),
+  packIncome,packExpense,packNet,otherExpense,profit:gross===null?null:gross+packNet-otherExpense,
+  expenseCount:es.filter(haOperatingExpense).length,revenue,cost,missing,gross
+ };
+}
 function haStats(prefix=""){
  const orders=data.orders.filter(o=>haIn(o.date,prefix)&&orderQty(o)>0);
- const known=orders.filter(haCostKnown);
- const revenue=sum(orders,o=>first(o)+(o.secondReady?prServiceFee(o):0)),cost=sum(known,purchaseCost),missing=orders.length-known.length;
+ const expenses=data.expenses.filter(e=>haIn(e.date,prefix));
  const shipRows=data.orders.filter(o=>sfShipped(normalizeOrderStatus(o.status))&&haIn(o.shipDate,prefix));
  return {
+  ...haProfit(orders,expenses),
   orders:orders.length,qty:sum(orders,orderQty),groups:new Set(orders.map(o=>o.groupId).filter(Boolean)).size,
-  revenue,cost,missing,gross:missing?null:revenue-cost,
   receipts:sum(data.payments.filter(p=>haMerchPayment(p)&&haIn(p.date,prefix)),p=>num(p.amount)*(p.kind==="退款"?-1:1)),
-  secondary:sum(orders,o=>second(o)),
-  shipped:new Set(shipRows.map(o=>o.sfId||o.id)).size
+  secondary:sum(orders,o=>second(o)),shipped:new Set(shipRows.map(o=>o.sfId||o.id)).size
  };
+}
+const haAmount=v=>v===null?"—":money(v);
+const haTone=v=>v===null?"":v<0?"ha-negative":"ha-positive";
+const haSubtract=v=>money(v===0?0:-v);
+const haMissingCost=n=>n?"（尚缺 "+n+" 筆）":"";
+function haProfitCards(t){
+ const card=(k,title,value,note,rows)=>'<section class="card ha-profit-card '+k+'"><h3>'+esc(title)+'</h3><div class="ha-profit-value '+haTone(value)+'">'+esc(haAmount(value))+'</div><p class="ha-profit-note">'+esc(note)+'</p><div class="ha-profit-lines">'+rows+'</div></section>';
+ const unusualReceiving=t.serviceOther!==0||t.serviceCosts!==0||t.serviceMissing!==0;
+ return '<div class="ha-profit-grid">'+
+  card("ha-purchase","代購毛利",t.purchaseGross,t.purchaseMissing?"部分採購成本未填，暫不顯示毛利":"商品金額減採購成本，不含運費。",
+   row("代購商品收入",money(t.purchaseRevenue))+row("代購商品成本",haSubtract(t.purchaseCosts)+haMissingCost(t.purchaseMissing)))+
+  card("ha-service","代收服務收入",t.serviceRevenue,"已開帳 "+t.serviceBooked+" 個原始包裹；非實收。",
+   row("尚未開帳（未計入）",money(t.servicePending))+
+   (unusualReceiving?row("代收其他商品款",money(t.serviceOther))+row("代收直接成本",haSubtract(t.serviceCosts)+haMissingCost(t.serviceMissing))+row("代收毛利",haAmount(t.serviceGross)):""))+
+  card("ha-operating","預估營運利潤",t.profit,t.missing?"成本資料未齊，暫不顯示利潤":"代購毛利＋代收毛利＋包材差額－營運支出。",
+   row("包材收入（已開帳）",money(t.packIncome))+row("包材採購支出",haSubtract(t.packExpense))+row("包材收支差額",money(t.packNet))+row("其他營運支出",haSubtract(t.otherExpense)))+
+  '</div>';
 }
 function haSelect(key,label,value,options,disabled=false){
  return '<div class="form-group ha-filter"><label for="ha-'+key+'">'+esc(label)+'</label><select id="ha-'+key+'" data-filter="'+key+'" '+(disabled?'disabled':'')+'>'+options.map(([v,t])=>'<option value="'+esc(v)+'" '+(v===value?'selected':'')+'>'+esc(t)+'</option>').join("")+'</select></div>';
 }
+// Show the profit components first, so there is no need to infer receiving
+// income from combined totals. Retain sales/receipts/dispatch counts at the right.
+function haProfitTable(breakdown,periodLabel,activity=false,selectedKey=""){
+ const extraService=breakdown.some(({stats:t})=>t.serviceOther||t.serviceCosts||t.serviceMissing);
+ const max=Math.max(1,...breakdown.map(({stats:t})=>t.purchaseRevenue));
+ const cols=[periodLabel,"代購商品收入","代購商品成本","代購毛利","代收服務收入",...(extraService?["代收毛利"]:[]),"包材收支差額","其他營運支出","預估營運利潤",...(activity?["有效品項","商品／包裹件數","商品款實收","已開帳二補","寄件張數"]:[])];
+ const cell=(amount,tone=false)=>'<td class="num'+(tone?' '+haTone(amount):'')+'">'+esc(haAmount(amount))+'</td>';
+ const body=breakdown.map(({key,label,stats:t})=>{
+  const selected=key===selectedKey;
+  const bar=t.purchaseRevenue?'<div class="ha-bar" aria-hidden="true"><span style="width:'+100*t.purchaseRevenue/max+'%"></span></div>':"";
+  return '<tr'+(selected?' class="ha-highlight"':'')+'><th scope="row">'+esc(label)+(selected?' <span class="ha-selected">所選</span>':'')+'</th><td class="num ha-money">'+money(t.purchaseRevenue)+bar+'</td><td class="num">'+haSubtract(t.purchaseCosts)+(t.purchaseMissing?' <small class="ha-missing">（缺 '+t.purchaseMissing+' 筆）</small>':'')+'</td>'+cell(t.purchaseGross,true)+cell(t.serviceRevenue)+
+   (extraService?cell(t.serviceGross,true):"")+cell(t.packNet,true)+'<td class="num">'+haSubtract(t.otherExpense)+'</td><td class="num ha-profit-total '+haTone(t.profit)+'">'+haAmount(t.profit)+'</td>'+
+   (activity?'<td class="num">'+t.orders.toLocaleString("zh-TW")+'</td><td class="num">'+t.qty.toLocaleString("zh-TW")+'</td>'+cell(t.receipts)+cell(t.secondary)+'<td class="num">'+t.shipped.toLocaleString("zh-TW")+'</td>':"")+'</tr>';
+ }).join("");
+ return '<div class="ot-scroll"><table class="ot-table ha-table"><thead><tr>'+cols.map((h,i)=>'<th scope="col"'+(i?' class="num"':'')+'>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
 function haBreakdown(year,month,years){
  const breakdown=year==="all"?years.slice().reverse().map(y=>({key:y,label:y+" 年",stats:haStats(y)})):haMonths.map(m=>({key:m,label:Number(m)+" 月",stats:haStats(year+"-"+m)}));
- const max=Math.max(1,...breakdown.map(r=>r.stats.revenue));
- const body=breakdown.map(({key,label,stats:t})=>{
-  const selected=year!=="all"&&key===month;
-  const bar=t.revenue?'<div class="ha-bar" aria-hidden="true"><span style="width:'+100*t.revenue/max+'%"></span></div>':"";
-  return '<tr'+(selected?' class="ha-highlight"':'')+'><th scope="row">'+esc(label)+(selected?' <span class="ha-selected">所選</span>':'')+'</th><td class="num">'+t.orders.toLocaleString("zh-TW")+'</td><td class="num">'+t.qty.toLocaleString("zh-TW")+'</td><td class="num ha-money">'+money(t.revenue)+bar+'</td><td class="num">'+money(t.cost)+(t.missing?' <small class="ha-missing">（缺 '+t.missing+' 筆）</small>':'')+'</td><td class="num '+(t.gross===null?'':t.gross<0?'ha-negative':'ha-positive')+'">'+(t.gross===null?"—":money(t.gross))+'</td><td class="num">'+money(t.receipts)+'</td><td class="num">'+money(t.secondary)+'</td><td class="num">'+t.shipped.toLocaleString("zh-TW")+'</td></tr>';
- }).join("");
- return '<section class="card ha-breakdown"><div class="panel-head"><div><h2>'+esc(year==="all"?"年度比較":year+" 年月份比較")+'</h2><p>商品／服務金額長條以此表最高金額為基準，可橫向滑動查看完整資料。</p></div></div><div class="ot-scroll"><table class="ot-table ha-table"><thead><tr><th scope="col">'+(year==="all"?"年度":"月份")+'</th><th scope="col" class="num">有效品項</th><th scope="col" class="num">商品件數</th><th scope="col" class="num">商品／服務金額</th><th scope="col" class="num">已知採購成本</th><th scope="col" class="num">預估商品毛利</th><th scope="col" class="num">商品款實收</th><th scope="col" class="num">已開帳二補</th><th scope="col" class="num">寄件張數</th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
+ return '<section class="card ha-breakdown"><div class="panel-head"><div><h2>'+esc(year==="all"?"年度比較":year+" 年月份比較")+'</h2><p>各項利潤分開列示；可橫向滑動查看收款及寄件統計。</p></div></div>'+haProfitTable(breakdown,year==="all"?"年度":"月份",true,year==="all"?"":month)+'</section>';
+}
+function haFinanceMonths(){
+ const months=[...new Set([...data.orders.map(o=>haDate(o.date)),...data.expenses.filter(haOperatingExpense).map(e=>haDate(e.date))].filter(Boolean).map(d=>d.slice(0,7)))].sort().reverse();
+ return months.length?haProfitTable(months.map(m=>({key:m,label:m,stats:haStats(m)})),"月份"):empty("尚無月度資料");
+}
+function haUndated(){
+ return {orders:data.orders.filter(o=>orderQty(o)>0&&!haDate(o.date)).length,payments:data.payments.filter(p=>haMerchPayment(p)&&!haDate(p.date)).length,expenses:data.expenses.filter(e=>haOperatingExpense(e)&&!haDate(e.date)).length};
 }
 function haPage(){
  const years=haYears();
@@ -56,19 +106,16 @@ function haPage(){
  const prefix=year==="all"?"":year+(month==="all"?"":"-"+month);
  const t=haStats(prefix);
  const period=year==="all"?"所有年份":year+" 年"+(month==="all"?" 全年":" "+Number(month)+" 月");
- const undatedOrders=data.orders.filter(o=>orderQty(o)>0&&!haDate(o.date)).length;
- const undatedPayments=data.payments.filter(p=>haMerchPayment(p)&&!haDate(p.date)).length;
- const placeholder=(!t.orders&&!t.receipts&&!t.shipped)?'<div class="notice ha-empty">此期間尚無有效訂單、商品款收款或出貨紀錄，可切換其他期間。</div>':"";
+ const u=haUndated();
+ const placeholder=(!t.orders&&!t.receipts&&!t.shipped&&!t.expenseCount)?'<div class="notice ha-empty">此期間尚無有效訂單、商品款收款、支出或出貨紀錄，可切換其他期間。</div>':"";
  return '<section class="ha-section"><div class="card ha-head"><div><h2>營運分析</h2><p class="muted">'+esc(period)+'</p></div><div class="ha-controls">'+haSelect("hy","年份",year,[["all","所有年份"],...years.map(y=>[y,y+" 年"])])+haSelect("hm","月份",month,[["all","全年"],...haMonths.map(m=>[m,Number(m)+" 月"])],year==="all")+'</div></div>'+
+ haProfitCards(t)+
  '<div class="metrics ha-metrics">'+
- metric("商品／服務金額",money(t.revenue),"按收單日；含已開帳代收服務費")+
- metric("採購成本",money(t.cost),t.missing?"尚有 "+t.missing+" 筆缺少成本":"實際成本優先，否則依匯率")+
- metric("預估商品毛利",t.gross===null?"—":money(t.gross),t.missing?"待成本補齊後計算":"不含運費、包材及營運支出",t.gross===null?"":t.gross<0?"negative":"positive")+
- metric("商品款實收",money(t.receipts),"按實際收款日期，扣除退款")+
- metric("已開帳二補",money(t.secondary),"含代收服務費及另下包材；非實收")+
+ metric("商品款實收",money(t.receipts),"依實際收款日期，扣除退款")+
+ metric("已開帳二補",money(t.secondary),"含代收費、運回費及另下包材；非實收")+
  metric("有效訂單品項",t.orders.toLocaleString("zh-TW")+" 筆",t.qty.toLocaleString("zh-TW")+" 件・"+t.groups+" 個團務")+
  '</div>'+placeholder+
- ((undatedOrders||undatedPayments)?'<div class="notice ha-empty">未納入期間統計：'+undatedOrders+' 筆訂單、'+undatedPayments+' 筆商品款收款／退款紀錄缺少正確日期。</div>':"")+
- '<p class="ha-basis">商品、成本、毛利與已開帳二補以訂單收單月份歸屬，反映目前紀錄；商品款實收依收款日期，寄件張數依實際寄件日期。代收服務費同時包含於商品／服務金額與已開帳二補，兩欄不可相加；平台撥款不列入商品款實收。</p>'+
+ ((u.orders||u.payments||u.expenses)?'<div class="notice ha-empty">未納入期間統計：'+u.orders+' 筆訂單、'+u.payments+' 筆商品款收款／退款、'+u.expenses+' 筆營運／包材支出缺少正確日期。</div>':"")+
+ '<p class="ha-basis">收入、採購成本及已開帳代收／包材依原收單月份歸屬；包材採購及營運支出依登記日期，代墊結清不是支出。商品款實收依收款日期，寄件張數依實際寄件日期。利潤不包含運費代收代付；已開帳二補含代收及包材，不能再加進利潤。未扣除未登記的費用，並非實際平台撥款。</p>'+
  haBreakdown(year,month,years)+'</section>';
 }

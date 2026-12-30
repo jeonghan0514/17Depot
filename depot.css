@@ -87,3 +87,18 @@
 .pr-buyer-edit{display:block;box-sizing:border-box;width:calc(var(--pr-buyer-width) - 17px);max-width:100%;padding:0;border:0;background:none;font:inherit;font-weight:750;color:var(--ink);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .pr-buyer-edit:hover,.pr-buyer-edit:focus-visible{color:var(--primary-dark);text-decoration:underline}
 @media(max-width:760px){.ot-table.pr-table{--pr-check-width:40px;--pr-buyer-width:94px}}
+
+/* v1.19: visibly separate the three profit components while preserving compact mobile layout. */
+.ha-profit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:0 0 14px}
+.ha-profit-card{min-width:0;padding:17px 19px}
+.ha-profit-card h3{font-size:.87rem;font-weight:750;margin:0 0 8px;color:var(--muted)}
+.ha-profit-value{font-size:clamp(1.3rem,2.5vw,2rem);font-weight:800;line-height:1.2;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ha-profit-note{font-size:.74rem;line-height:1.5;color:var(--muted);margin:6px 0 11px}
+.ha-profit-lines{border-top:1px solid var(--line)}
+.ha-profit-lines .mini-stat{padding:8px 0;font-size:.78rem}
+.ha-profit-lines .mini-stat strong{font-size:.88rem}
+.ha-profit-card.ha-operating{border-color:#d6e5df;background:#f8fcfa}
+.ha-profit-total{font-weight:750}
+@media(max-width:1000px) and (min-width:761px){.ha-profit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ha-profit-card.ha-operating{grid-column:1/-1}}
+@media(max-width:760px){.ha-profit-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ha-profit-card{padding:12px}.ha-profit-card.ha-operating{grid-column:1/-1}.ha-profit-value{font-size:clamp(1.05rem,4.3vw,1.4rem)}.ha-profit-lines .mini-stat{flex-wrap:wrap;gap:3px}.ha-profit-lines .mini-stat strong{max-width:100%;font-size:.8rem}}
+@media(max-width:380px){.ha-profit-grid{grid-template-columns:1fr}.ha-profit-card.ha-operating{grid-column:auto}.ha-profit-lines .mini-stat{flex-wrap:nowrap}}

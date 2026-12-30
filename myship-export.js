@@ -17,6 +17,23 @@ function msUnique(raw,max,used){
  }
  used.add(label);return label;
 }
+// Purchasing products retain their original group name. Receiving products are
+// scoped to the actual international batch, not the shared country group.
+const msGroupKey=o=>JSON.stringify(prIs(o)?["receiving",o.batchId||""]:["purchase",o.groupId||""]);
+function msGroupInfo(rows){
+ const o=rows[0],key=msGroupKey(o),receiving=prIs(o);
+ if(rows.some(x=>msGroupKey(x)!==key))throw Error("出貨單包含不同運回批次或團務，請重新核對");
+ if(!receiving)return {key,name:groupName(o),receiving};
+ const b=val(o.batchId,"batches"),name=String(b?.name??"").trim();
+ if(!o.batchId||!name)throw Error("「"+o.nick+"」找不到代收運回批次名稱，請先確認運回紀錄");
+ return {key,name:name+"二補",receiving};
+}
+function msReceivingTitle(batch,suffix,used){
+ const base=msWidth(batch)||"未命名運回";
+ let n=1,label;
+ do{const extra=n>1?"（"+n+"）":"";label=msCut(base,60-2-suffix.length-extra.length)+"二補"+suffix+extra;n++}while(used.has(label));
+ used.add(label);return label;
+}
 function msBuildProducts(parcels){
  const byGroup=new Map(),ids=new Set();
  for(const rows of parcels){
@@ -25,21 +42,23 @@ function msBuildProducts(parcels){
   if(ids.has(o.sfId))throw Error("出貨單重複勾選");ids.add(o.sfId);
   if(total===0)throw Error("「"+o.nick+"」的二補商品金額為 0 元，包材請另下；官方範本最低價格 1 元，請取消勾選此買家後再匯出。");
   if(!Number.isInteger(total)||total<1||total>20000)throw Error("「"+o.nick+"」賣場商品金額 "+money(total)+" 超出範本單規格價格限制 NT$1～20,000，請先處理後再匯出");
-  if(!byGroup.has(o.groupId))byGroup.set(o.groupId,{name:groupName(o),items:[]});
-  byGroup.get(o.groupId).items.push({id:o.sfId,nick:o.nick,total,batch:sfBatchLabel(rows),details:sfSummary(rows)});
+  const group=msGroupInfo(rows);
+  if(!byGroup.has(group.key))byGroup.set(group.key,{...group,items:[]});
+  byGroup.get(group.key).items.push({id:o.sfId,nick:o.nick,total,batch:sfBatchLabel(rows),details:sfSummary(rows)});
  }
  if(!byGroup.size)throw Error("請先勾選待建立賣貨便的買家");
  const products=[],names=new Set();
- for(const {name,items} of byGroup.values()){
+ for(const {key,name,items,receiving} of byGroup.values()){
   // Keep aliases unique for each group even when the template forces it into several products.
   const specNames=new Set();
   const specs=items.map(i=>({...i,label:msUnique(i.nick,25,specNames)}));
   const parts=Math.ceil(specs.length/msSpecLimit);
   for(let i=0;i<parts;i++){
    const suffix=parts>1?"（"+(i+1)+"）":"";
-   const title=msUnique(msCut(msWidth(name),60-suffix.length)+suffix,60,names);
-   const description=msCut(msClean(name)+" 二補｜請選擇自己的社群暱稱下單。金額已含本次運回費、代收服務費（如適用）、應併尾款與其他費用。如需包材，20元請另外下單，賣貨便國內運費另計。",2000);
-   products.push({name:title,group:name,description,specs:specs.slice(i*msSpecLimit,(i+1)*msSpecLimit)});
+   // Retain the requested "二補" suffix even when the batch name needs truncation.
+   const title=receiving?msReceivingTitle(name.slice(0,-2),suffix,names):msUnique(msCut(msWidth(name),60-suffix.length)+suffix,60,names);
+   const description=receiving?title:msCut(msClean(name)+" 二補｜請選擇自己的社群暱稱下單。金額已含本次運回費、代收服務費（如適用）、應併尾款與其他費用。如需包材，20元請另外下單，賣貨便國內運費另計。",2000);
+   products.push({name:title,group:name,key,description,specs:specs.slice(i*msSpecLimit,(i+1)*msSpecLimit)});
   }
  }
  return products;
@@ -110,16 +129,17 @@ function msExportModal(){
  const selected=sfSelected("export");
  if(!selected.length)throw Error("請先勾選待上架的買家");
  const products=msBuildProducts(selected),files=msFiles(products),aliases=products.flatMap(p=>p.specs.map(s=>({...s,product:p.name}))),changed=aliases.filter(s=>s.nick!==s.label);
- const split=products.some(p=>products.filter(q=>q.group===p.group).length>1);
- const selectedGroups=new Set(selected.map(r=>r[0].groupId));
- const existing=data.orders.some(o=>o.sfId&&!sfExportEligible(sfParcel(o.sfId))&&selectedGroups.has(o.groupId));
+ const split=products.some(p=>products.filter(q=>q.key===p.key).length>1);
+ const selectedGroups=new Set(selected.map(r=>msGroupKey(r[0])));
+ const existing=data.orders.some(o=>o.sfId&&!sfExportEligible(sfParcel(o.sfId))&&selectedGroups.has(msGroupKey(o)));
+ const snap=r=>JSON.stringify([r[0].sfId,sfProductAmount(r),sfTotals(r).pack,r[0].nick,msGroupInfo(r)]);
+ const expected=selected.map(snap);
  const info='<div class="notice">'+selected.length+' 位／張出貨單｜'+products.length+' 個商品｜'+files.length+' 份官方 .xlsm｜上架金額合計 '+money(sum(selected,sfProductAmount))+'。包材費由買家另下，不加進價格；每個暱稱規格庫存 1。國內運費沿用既有賣場設定，不加入商品金額。</div>';
- const alerts=(existing?'<div class="notice">本次有團務已有其他上架／出貨紀錄；若要為既有同名商品追加規格，請核對賣貨便的匯入結果，避免重複上架。</div>':"")+(split?'<p class="small-print">超過50個規格的團務，依範本限制自動分為同團務（1）、（2）等商品。</p>':"")+(changed.length?'<p class="small-print">有 '+changed.length+' 個暱稱因重複、特殊字元或長度限制調整規格名稱，請核對下方對照。</p>':"")+(files.length>1?'<p class="small-print">超過50個商品，下載 ZIP（內含多份 .xlsm）。請依序將各份檔案上傳到既有賣場。</p>':"");
- const preview='<details open><summary>檢查商品／規格／價格</summary>'+sfTable(["商品（團務）","運回批次","原社群暱稱","賣貨便規格","價格（不含包材）"],aliases.map(s=>"<tr>"+sfCells([esc(s.product),esc(s.batch),esc(s.nick),esc(s.label),money(s.total)])+"</tr>").join(""))+"</details>";
- showModal("下載賣貨便批次新增商品表單",info+'<div class="notice">請到既有賣場「'+esc(msDefaultMarket)+'」的批次新增商品功能上傳。新版範本不含賣場名稱及固定運費欄。</div>'+alerts+preview+'<p class="small-print">使用妳提供的官方 v1.1 XLSM 巨集範本。下載不等於已上架；如平台要求 Excel 驗證，請先按「驗證」再上傳。</p>',async ()=>{
+ const alerts=(existing?'<div class="notice">本次有團務或代收運回批次已有其他上架／出貨紀錄；若要為既有同名商品追加規格，請核對賣貨便的匯入結果，避免重複上架。</div>':"")+(split?'<p class="small-print">超過50個規格的團務／代收運回批次，依範本限制自動分為（1）、（2）等商品。</p>':"")+(changed.length?'<p class="small-print">有 '+changed.length+' 個暱稱因重複、特殊字元或長度限制調整規格名稱，請核對下方對照。</p>':"")+(files.length>1?'<p class="small-print">超過50個商品，下載 ZIP（內含多份 .xlsm）。請依序將各份檔案上傳到既有賣場。</p>':"");
+ const preview='<details open><summary>檢查商品／規格／價格</summary>'+sfTable(["商品名稱","運回批次","原社群暱稱","賣貨便規格","價格（不含包材）"],aliases.map(s=>"<tr>"+sfCells([esc(s.product),esc(s.batch),esc(s.nick),esc(s.label),money(s.total)])+"</tr>").join(""))+"</details>";
+ showModal("下載賣貨便批次新增商品表單",info+'<div class="notice">請到既有賣場「'+esc(msDefaultMarket)+'」的批次新增商品功能上傳。新版範本不含賣場名稱及固定運費欄。代收商品名稱與備註皆使用「運回名稱＋二補」。</div>'+alerts+preview+'<p class="small-print">使用妳提供的官方 v1.1 XLSM 巨集範本。下載不等於已上架；如平台要求 Excel 驗證，請先按「驗證」再上傳。</p>',async ()=>{
   const fresh=sfSelected("export");
-  const snap=r=>JSON.stringify([r[0].sfId,sfProductAmount(r),sfTotals(r).pack,r[0].nick,r[0].groupId,groupName(r[0])]);
-  if(fresh.length!==selected.length||fresh.some((r,i)=>snap(r)!==snap(selected[i])))throw Error("買家名單／二補金額已變更，請重新開啟匯出確認");
+  if(fresh.length!==expected.length||fresh.some((r,i)=>snap(r)!==expected[i]))throw Error("買家名單／運回名稱／二補金額已變更，請重新開啟匯出確認");
   const batches=msFiles(msBuildProducts(fresh));
   const date=String(today()).replace(/[^\d]/g,""),filename="17Depot_賣貨便批次新增商品_"+date;
   const workbooks=batches.map((p,i)=>[filename+(batches.length>1?"_"+String(i+1).padStart(2,"0"):"")+".xlsm",msWorkbook(p)]);

@@ -4,13 +4,23 @@ const sfSelection={legacy:new Set(),pending:new Set(),export:new Set()},sfAutoEx
 const sfSelectionId=(kind,rows)=>kind==="export"?rows[0].sfId:sfKey(rows[0]);
 const sfEligible=(kind,rows)=>kind==="export"?rows.length>0&&rows.every(o=>o.sfId===rows[0].sfId&&sfStages.includes(normalizeOrderStatus(o.status))&&o.secondReady&&orderQty(o)>0):rows.length>0&&rows.every(o=>sfCanPrepare(o,kind==="legacy"));
 const sfExportEligible=rows=>sfEligible("export",rows)&&rows.every(o=>normalizeOrderStatus(o.status)===sfStages[0]&&!o.sfLink&&!o.trackingNo&&!o.shipDate&&!sfHasReceipt(o));
+const sfHistoryView=v=>v==="history"||sfShipped(v);
+function sfViewMatches(state,v=filters.ss){
+ if(v==="history")return sfShipped(state);
+ return v?state===v:!sfShipped(state);
+}
+function sfStatusFilter(){
+ const opts=[["","未出貨（全部）"],...sfStageOptions().slice(0,2),["history","已出貨紀錄（含已取貨）"],...sfStageOptions().slice(2)];
+ return '<div class="form-group"><label for="sfStatusFilter">出貨狀態</label><select id="sfStatusFilter" data-filter="ss">'+opts.map(([v,l])=>'<option value="'+esc(v)+'" '+((filters.ss||"")===v?"selected":"")+'>'+esc(l)+'</option>').join("")+'</select></div>';
+}
 function sfVisibleLists(){
  const parcels=[...new Set(data.orders.map(o=>o.sfId).filter(Boolean))].map(sfParcel).filter(rows=>rows.length);
  const matchesParcel=rows=>matches(filters.sq,rows[0].nick,groupName(rows[0]),sfBatchLabel(rows),sfSummary(rows))&&(!filters.sb||rows.some(x=>x.batchId===filters.sb))&&(!filters.sg||rows.some(x=>x.groupId===filters.sg));
- const filtered=parcels.filter(rows=>matchesParcel(rows)&&(!filters.ss||sfState(rows)===filters.ss));
+ const filtered=parcels.filter(rows=>matchesParcel(rows)&&sfViewMatches(sfState(rows)));
  // Include all relevant lines before checking eligibility, to avoid a partial buyer parcel.
- const pending=sfGroups(data.orders.filter(o=>!o.sfId&&!o.secondReady&&!sfClosed(o)&&orderQty(o)>0)).filter(rows=>rows.every(o=>sfCanPrepare(o))&&matchesParcel(rows));
- const legacy=sfGroups(data.orders.filter(o=>!o.sfId&&o.secondReady&&orderQty(o)>0)).filter(matchesParcel);
+ const history=sfHistoryView(filters.ss);
+ const pending=history?[]:sfGroups(data.orders.filter(o=>!o.sfId&&!o.secondReady&&!sfClosed(o)&&orderQty(o)>0)).filter(rows=>rows.every(o=>sfCanPrepare(o))&&matchesParcel(rows));
+ const legacy=sfGroups(data.orders.filter(o=>!o.sfId&&o.secondReady&&orderQty(o)>0&&(history?sfViewMatches(normalizeOrderStatus(o.status)):!sfClosed(o)))).filter(matchesParcel);
  return {parcels,filtered,pending,legacy,export:filtered};
 }
 function sfVisibleEligible(kind,lists=sfVisibleLists()){return (lists[kind]||[]).filter(r=>sfEligible(kind,r))}
@@ -87,6 +97,6 @@ function sfBulkStatus(){
    }
    if(chunk.length)await sfWrite(chunk);
   }catch(e){throw Error((done?"已更新 "+done+" 筆商品明細，請重新核對其餘。":"")+e.message)}
-  sfSelection.export.clear();filters.ss=f.status;render();toast("已批量更新 "+fresh.length+" 張："+sfStageLabel(f.status));
+  sfSelection.export.clear();filters.ss=sfShipped(f.status)?"":f.status;render();toast("已批量更新 "+fresh.length+" 張："+sfStageLabel(f.status));
  });
 }

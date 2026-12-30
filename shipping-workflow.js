@@ -131,14 +131,14 @@ function sfParcelRow(rows){
 }
 function sfPage(){
  const lists=sfVisibleLists();sfPruneSelections(lists);
- const {parcels,filtered,pending,legacy}=lists;
+ const {parcels,filtered,pending,legacy}=lists,history=sfHistoryView(filters.ss);
  const metrics=sfStages.map(s=>metric(sfStageLabel(s),String(parcels.filter(rows=>sfState(rows)===s).length)));
  const mainTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","運回費","代收服務費","尾款／其他","包材（另下）","賣場商品金額","二補合計（含包材）","出貨進度","寄件日","操作"],filtered.map(sfParcelRow).join(""));
  const pendingTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","賣場商品金額","包材（另下）","二補合計","操作"],pending.map(rows=>"<tr>"+sfBulkName("pending",rows)+sfCells([esc(groupName(rows[0])),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),money(sfPreview(rows)-sfPackFor(rows)),money(sfPackFor(rows)),money(sfPreview(rows)),btn("建立出貨單","sf-prepare",rows[0].id,"primary")])+"</tr>").join(""));
  const legacyTable=sfTable(["勾選／社群暱稱","團務","運回批次","內容物","原二補","轉換後二補（含包材）","原進度","操作"],legacy.map(rows=>"<tr>"+sfBulkName("legacy",rows)+sfCells([esc(groupName(rows[0])),esc(sfBatchLabel(rows)),esc(sfSummary(rows)),money(sum(rows,o=>second(o))),rows.every(o=>sfCanPrepare(o,true))?money(sfPreview(rows)):"—",otStatus(rows),rows.every(o=>sfCanPrepare(o,true))?btn("轉為賣貨便單","sf-convert",rows[0].id):rows.map(o=>btn("更新舊紀錄","ship",o.id)).join("")])+"</tr>").join(""));
- return head("賣貨便出貨管理","勾選買家下載批次上架表單，寄出後直接標記出貨完畢。",btn("匯出內部寄件清單 CSV","sf-export","","secondary"))+
- '<div class="metrics">'+metrics.join("")+'</div><div class="notice">需包材的寄件單固定 NT$20，由買家另下；不需拆箱／加強包裝的代收包裹免包材，賣場商品金額不含包材。同買家、同運回批次的可合併商品／包裹自動合計（原箱不拆各自寄件）。國內寄費由賣貨便另計；出貨不須填連結或單號。</div><div class="card filters">'+filterInput("sq","搜尋","社群暱稱／團務／商品")+filterSelect("ss","出貨狀態",sfStageOptions())+filterSelect("sg","團務",listGroups())+filterSelect("sb","運回批次",listBatches())+'</div>'+
- '<section class="ot-card"><div class="ot-group-head"><h3>賣貨便寄件總表</h3><strong>'+filtered.length+' 張｜賣場商品金額 '+money(sum(filtered,sfProductAmount))+'</strong></div>'+(filtered.length?sfBulkToolbar("export",lists)+mainTable:empty("尚無符合條件的賣貨便寄件單"))+'</section>'+
+ return head("賣貨便出貨管理","勾選買家下載批次上架表單，出貨完畢後自動移至已出貨紀錄。",btn("匯出內部寄件清單 CSV","sf-export","","secondary"))+
+ '<div class="metrics">'+metrics.join("")+'</div><div class="notice">需包材的寄件單固定 NT$20，由買家另下；不需拆箱／加強包裝的代收包裹免包材，賣場商品金額不含包材。同買家、同運回批次的可合併商品／包裹自動合計（原箱不拆各自寄件）。國內寄費由賣貨便另計；出貨不須填連結或單號。</div><div class="card filters">'+filterInput("sq","搜尋","社群暱稱／團務／商品")+sfStatusFilter()+filterSelect("sg","團務",listGroups())+filterSelect("sb","運回批次",listBatches())+'</div>'+
+ '<section class="ot-card"><div class="ot-group-head"><h3>賣貨便寄件總表'+(history?"｜已出貨紀錄":"｜未出貨")+'</h3><strong>'+filtered.length+' 張｜賣場商品金額 '+money(sum(filtered,sfProductAmount))+'</strong></div>'+(filtered.length?sfBulkToolbar("export",lists)+mainTable:empty(history?"尚無符合條件的已出貨紀錄":"沒有待出貨的符合條件寄件單"))+'</section>'+
  (pending.length?'<section class="ot-card" style="margin-top:16px"><div class="ot-group-head"><h3>已可建立賣貨便單</h3><small>亦可回運回批次整批產生</small></div>'+sfBulkToolbar("pending",lists)+pendingTable+'</section>':"")+
  (legacy.length?'<section class="ot-card" style="margin-top:16px"><div class="ot-group-head"><h3>舊版已開帳紀錄</h3><small>保留原帳款；未寄件且未收款的舊單可手動轉換</small></div>'+sfBulkToolbar("legacy",lists)+legacyTable+'</section>':"");
 }
